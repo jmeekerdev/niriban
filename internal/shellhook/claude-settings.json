@@ -1,0 +1,8 @@
+{
+  "hooks": {
+    "SessionStart":     [{ "hooks": [{ "type": "command", "command": "niriban emit claude" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "niriban emit claude" }] }],
+    "Stop":             [{ "hooks": [{ "type": "command", "command": "niriban emit claude" }] }],
+    "SessionEnd":       [{ "hooks": [{ "type": "command", "command": "niriban emit claude" }] }]
+  }
+}

@@ -1,0 +1,224 @@
+// Package daemon wires collectors, ingest listeners and the store into the long-running service.
+package daemon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"sync"
+	"time"
+
+	"niriban/internal/collect/idle"
+	"niriban/internal/collect/niri"
+	"niriban/internal/config"
+	"niriban/internal/event"
+	"niriban/internal/ingest"
+	"niriban/internal/store"
+)
+
+// Daemon is the niriban service.
+type Daemon struct {
+	Paths       config.Paths
+	Config      config.Config
+	Log         *slog.Logger
+	Self        string // path of the running binary, used for swayidle callbacks
+	NiriSocket  string // empty disables the Niri collector
+	DisableHTTP bool
+}
+
+const queueSize = 4096
+
+// Run serves until ctx ends. It returns an error only if startup fails.
+func (d *Daemon) Run(ctx context.Context) error {
+	st, err := store.Open(d.Paths.DBFile())
+	if err != nil {
+		return fmt.Errorf("open store: %w", err)
+	}
+	defer st.Close()
+
+	redactor, err := event.NewRedactor(d.Config.Redact)
+	if err != nil {
+		return err
+	}
+	events := make(chan event.Event, queueSize)
+	in := ingest.New(redactor, events, d.Log)
+
+	userLn, err := ingest.Listen(ingest.SocketSpec{Path: d.Paths.UserSocket(), Mode: 0o600, DirMode: 0o700})
+	if err != nil {
+		return fmt.Errorf("user socket: %w", err)
+	}
+	sharedLn := d.listenShared()
+	httpSrv, httpLn, err := d.listenHTTP(in)
+	if err != nil {
+		userLn.Close()
+		if sharedLn != nil {
+			sharedLn.Close()
+		}
+		return err
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var wg sync.WaitGroup
+	spawn := func(f func()) { wg.Add(1); go func() { defer wg.Done(); f() }() }
+
+	spawn(func() { in.ServeUnix(ctx, userLn, ingest.UserPolicy) })
+	if sharedLn != nil {
+		spawn(func() { in.ServeUnix(ctx, sharedLn, ingest.SharedPolicy) })
+	}
+	if httpSrv != nil {
+		spawn(func() { httpSrv.Serve(httpLn) })
+		spawn(func() {
+			<-ctx.Done()
+			sctx, c := context.WithTimeout(context.Background(), 2*time.Second)
+			defer c()
+			if httpSrv.Shutdown(sctx) != nil {
+				httpSrv.Close()
+			}
+		})
+	}
+	if d.NiriSocket != "" {
+		c := &niri.Collector{Socket: d.NiriSocket, Debounce: d.Config.TitleDebounce.Duration, Log: d.Log}
+		spawn(func() { c.Run(ctx, events) })
+	} else {
+		d.Log.Warn("NIRI_SOCKET not set; window focus will not be recorded")
+	}
+	idleRunner := &idle.Runner{Command: d.Config.SwayidleCommand, Self: d.Self, Timeout: d.Config.IdleTimeout.Duration, Log: d.Log}
+	spawn(func() { idleRunner.Run(ctx) })
+	spawn(func() { d.heartbeat(ctx, events) })
+	spawn(func() { d.retention(ctx, st) })
+
+	d.Log.Info("niriban daemon started", "user_socket", d.Paths.UserSocket(), "shared", sharedLn != nil, "http", httpLn != nil)
+	events <- internalEvent("start", map[string]any{"pid": os.Getpid()})
+
+	writerDone := make(chan struct{})
+	go func() { defer close(writerDone); d.write(st, events) }()
+
+	<-ctx.Done()
+	wg.Wait()
+	events <- internalEvent("stop", nil)
+	close(events)
+	<-writerDone
+	d.Log.Info("niriban daemon stopped")
+	return nil
+}
+
+func (d *Daemon) listenShared() *net.UnixListener {
+	if _, err := os.Stat(d.Paths.SharedDir); err != nil {
+		d.Log.Info("shared socket disabled (directory missing)", "dir", d.Paths.SharedDir)
+		return nil
+	}
+	ln, err := ingest.Listen(ingest.SocketSpec{Path: d.Paths.SharedSocket(), Mode: 0o660, GroupDir: true})
+	if err != nil {
+		d.Log.Warn("shared socket unavailable", "err", err)
+		return nil
+	}
+	return ln
+}
+
+func (d *Daemon) listenHTTP(in *ingest.Ingester) (*http.Server, net.Listener, error) {
+	if d.DisableHTTP {
+		return nil, nil, nil
+	}
+	token, err := config.EnsureToken(d.Paths.TokenFile())
+	if err != nil {
+		return nil, nil, fmt.Errorf("token: %w", err)
+	}
+	ln, err := net.Listen("tcp", d.Config.HTTPAddr)
+	if err != nil {
+		return nil, nil, fmt.Errorf("http listen: %w", err)
+	}
+	srv := &http.Server{
+		Handler:           in.HTTPHandler(token, os.Getuid()),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+	}
+	return srv, ln, nil
+}
+
+const (
+	batchMax   = 256
+	batchDelay = 250 * time.Millisecond
+)
+
+// write drains the event queue into the store in small batches until the channel closes.
+func (d *Daemon) write(st *store.Store, events <-chan event.Event) {
+	batch := make([]event.Event, 0, batchMax)
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+		if err := st.Insert(context.Background(), batch...); err != nil {
+			d.Log.Error("store insert failed; events lost", "n", len(batch), "err", err)
+		}
+		batch = batch[:0]
+	}
+	timer := time.NewTimer(batchDelay)
+	defer timer.Stop()
+	for {
+		select {
+		case e, ok := <-events:
+			if !ok {
+				flush()
+				return
+			}
+			batch = append(batch, e)
+			if len(batch) >= batchMax {
+				flush()
+			}
+		case <-timer.C:
+			flush()
+			timer.Reset(batchDelay)
+		}
+	}
+}
+
+func (d *Daemon) heartbeat(ctx context.Context, events chan<- event.Event) {
+	t := time.NewTicker(d.Config.HeartbeatInterval.Duration)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			select {
+			case events <- internalEvent("heartbeat", nil):
+			default:
+			}
+		}
+	}
+}
+
+func (d *Daemon) retention(ctx context.Context, st *store.Store) {
+	prune := func() {
+		cutoff := time.Now().AddDate(0, 0, -d.Config.RetentionDays)
+		n, err := st.Prune(ctx, cutoff)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			d.Log.Warn("retention prune failed", "err", err)
+		} else if n > 0 {
+			d.Log.Info("pruned old events", "n", n)
+		}
+	}
+	prune()
+	t := time.NewTicker(6 * time.Hour)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			prune()
+		}
+	}
+}
+
+func internalEvent(kind string, data map[string]any) event.Event {
+	if data == nil {
+		data = map[string]any{}
+	}
+	return event.Event{TS: time.Now(), Source: "daemon", Kind: kind, UID: os.Getuid(), Data: data}
+}

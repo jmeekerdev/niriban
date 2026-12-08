@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "niriban",
+  "version": "0.1.0",
+  "description": "Reports active tab, focus, audio and interaction metadata to the local niriban daemon.",
+  "permissions": ["tabs", "storage"],
+  "host_permissions": ["http://127.0.0.1/*", "<all_urls>"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [{ "matches": ["<all_urls>"], "js": ["content.js"], "run_at": "document_start" }],
+  "options_page": "options.html",
+  "incognito": "not_allowed"
+}

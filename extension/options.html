@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>niriban options</title>
+<style>
+  body { font: 14px system-ui, sans-serif; max-width: 34rem; margin: 2rem auto; padding: 0 1rem; }
+  label { display: block; margin-top: 1rem; font-weight: 600; }
+  input, textarea { width: 100%; box-sizing: border-box; font: inherit; padding: .4rem; }
+  textarea { height: 8rem; font-family: monospace; }
+  .hint { color: #666; font-weight: normal; font-size: 12px; }
+  button { margin-top: 1rem; margin-right: .5rem; padding: .4rem 1rem; }
+  #status { margin-top: 1rem; }
+</style>
+<h1>niriban</h1>
+<label for="token">Token <span class="hint">contents of ~/.config/niriban/token</span></label>
+<input id="token" type="password" autocomplete="off">
+<label for="port">Daemon port</label>
+<input id="port" type="number" min="1" max="65535">
+<label for="ignore">Ignored domains <span class="hint">one per line; subdomains included; nothing about them is sent</span></label>
+<textarea id="ignore" placeholder="mybank.com"></textarea>
+<button id="save">Save</button><button id="test">Test connection</button>
+<div id="status" role="status"></div>
+<script type="module" src="options.js"></script>

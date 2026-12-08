@@ -1,0 +1,72 @@
+package daemon
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"niriban/internal/config"
+	"niriban/internal/emit"
+	"niriban/internal/event"
+	"niriban/internal/store"
+)
+
+func TestDaemonRecordsEmittedEventsEndToEnd(t *testing.T) {
+	root := t.TempDir()
+	paths := config.Paths{
+		ConfigDir:  filepath.Join(root, "cfg"),
+		DataDir:    filepath.Join(root, "data"),
+		RuntimeDir: filepath.Join(root, "run"),
+		SharedDir:  filepath.Join(root, "missing-shared"),
+	}
+	cfg := config.Default()
+	cfg.SwayidleCommand = nil
+	d := &Daemon{Paths: paths, Config: cfg, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), DisableHTTP: true}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- d.Run(ctx) }()
+
+	sock := paths.UserSocket()
+	deadline := time.Now().Add(3 * time.Second)
+	var err error
+	for time.Now().Before(deadline) {
+		if err = emit.Send([]string{sock}, emit.IdleEvent("start", 120)); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatalf("daemon never accepted: %v", err)
+	}
+	emit.Send([]string{sock}, event.Wire{Source: "niri", Kind: "focus"}) // must be rejected: not ingestable
+
+	time.Sleep(2 * batchDelay)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := store.Open(paths.DBFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	evs, _ := st.Events(context.Background(), time.Now().Add(-time.Minute), time.Now().Add(time.Minute))
+	var kinds []string
+	for _, e := range evs {
+		kinds = append(kinds, e.Source+"/"+e.Kind)
+	}
+	want := []string{"daemon/start", "idle/start", "daemon/stop"}
+	if len(kinds) != len(want) {
+		t.Fatalf("events %v, want %v", kinds, want)
+	}
+	for i := range want {
+		if kinds[i] != want[i] {
+			t.Fatalf("events %v, want %v", kinds, want)
+		}
+	}
+}
