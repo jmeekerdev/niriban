@@ -44,17 +44,17 @@ idle setup. The shell locks on idle itself (Settings → Session).
 
 ### NixOS without flakes
 
-In `configuration.nix`, fetch a pinned commit and define the user service yourself:
+In `configuration.nix`, fetch a release tag and define the user service yourself:
 
 ```nix
 { pkgs, ... }:
 let
-  rev = "<commit>";   # a commit hash from this repo
+  tag = "v0.1.0";   # a release tag from this repo
   nirisrc = builtins.fetchTarball {
-    url = "https://github.com/jmeekerdev/niriban/archive/${rev}.tar.gz";
+    url = "https://github.com/jmeekerdev/niriban/archive/${tag}.tar.gz";
     # sha256 = "...";  # add after the first build prints it, to pin the download
   };
-  niriban = pkgs.callPackage "${nirisrc}/nix/package.nix" { version = rev; };
+  niriban = pkgs.callPackage "${nirisrc}/nix/package.nix" { };
   niriban-shell = pkgs.callPackage "${nirisrc}/nix/shell-package.nix" { inherit niriban; };
 in {
   imports = [ "${nirisrc}/nix/nixos-module.nix" ];   # optional: the shared ingest directory
@@ -81,7 +81,7 @@ in {
 - The shell shows live status only while the niriban daemon runs. Without
   home-manager it needs a user service of its own; copy the one in `nix/hm-module.nix`.
 - The lock screen authenticates through the `login` PAM service, which NixOS has by default.
-- To update, change `rev`, then clear or update `sha256` and rebuild.
+- To update, change `tag`, then clear or update `sha256` and rebuild.
 
 ### Other ways
 

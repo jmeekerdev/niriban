@@ -10,7 +10,7 @@
     in
     {
       packages = forAll (pkgs: rec {
-        niriban = pkgs.callPackage ./nix/package.nix { version = self.shortRev or "dirty"; };
+        niriban = pkgs.callPackage ./nix/package.nix { };
         niriban-shell = pkgs.callPackage ./nix/shell-package.nix { inherit niriban; };
         default = niriban;
       });
@@ -23,6 +23,9 @@
           node --test tests/*.test.mjs
           for f in dev/*.mjs; do node --check "$f"; done
           touch $out
+        '';
+        release = pkgs.runCommand "niriban-release-tests" { nativeBuildInputs = [ pkgs.git ]; } ''
+          bash ${./scripts}/release_test.sh && touch $out
         '';
         extension = pkgs.runCommand "niriban-extension-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
           cp -r ${./extension} ext && cd ext

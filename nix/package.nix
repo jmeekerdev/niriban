@@ -1,4 +1,4 @@
-{ lib, buildGoModule, bash, dbus, version ? "dev" }:
+{ lib, buildGoModule, bash, dbus, version ? lib.fileContents ../VERSION }:
 
 buildGoModule {
   pname = "niriban";

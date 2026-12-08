@@ -29,6 +29,7 @@ Choose **A (NixOS / home-manager)** or **B (any distro)**, then continue with
 ```nix
 # flake.nix of your system configuration
 inputs.niriban.url = "github:jmeekerdev/niriban";
+# or pin a release: "github:jmeekerdev/niriban/v0.1.0"
 ```
 
 ### 2. System module (only needed for a sandboxed agent user)
@@ -218,7 +219,9 @@ that was already open when you installed or updated the extension.
 
 ## Upgrading
 
-- **NixOS:** `nix flake update niriban` in your configuration, then rebuild.
+- **NixOS:** `nix flake update niriban` in your configuration, then rebuild. If
+  you pinned a release, change the tag first. Every push to `main` is a tagged
+  release, listed under the repo's tags.
 - **go install:** run the same `go install …@latest` again.
 - **From a clone:** `git pull`, rebuild with the same `go build` command, then
   reload the extension from `brave://extensions` if `extension/` changed.
@@ -226,6 +229,20 @@ that was already open when you installed or updated the extension.
 Then restart the daemon with `systemctl --user restart niriban`. If you copied
 the binary to `/usr/local/bin` for an agent user, copy it again.
 The database is migrated automatically on start.
+
+---
+
+## Releasing
+
+Each push to `main` is a release. Commit your work, then:
+
+```sh
+scripts/release.sh            # 0.1.0 -> 0.1.1; or: minor, major, or an explicit X.Y.Z
+```
+
+It bumps `VERSION`, commits, tags `vX.Y.Z` and pushes `main` and the tag together.
+It refuses a dirty tree, a branch other than `main`, or a `main` behind `origin`.
+`niriban version` and the Nix packages report the version from `VERSION`.
 
 ---
 
