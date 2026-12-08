@@ -2,6 +2,7 @@ package report
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -90,5 +91,33 @@ func TestTodayShowsUsersOnlyWhenOthersAppear(t *testing.T) {
 	WriteToday(&b, Summarize(segs, 10*time.Minute), t0)
 	if strings.Contains(b.String(), "By user") {
 		t.Errorf("users section without other users:\n%s", b.String())
+	}
+}
+
+func TestTimelineJSONKeepsEverySegment(t *testing.T) {
+	var b bytes.Buffer
+	low := seg(190, 191, "Browser", "")
+	low.Confidence = attrib.Low
+	low.User = "ai"
+	if err := WriteTimelineJSON(&b, append(segs, low)); err != nil {
+		t.Fatal(err)
+	}
+	var got []TimelineSegment
+	if err := json.Unmarshal(b.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(segs)+1 || got[1].Label != "Slack: #ops" || got[1].Sec != 60 || !got[3].Meeting || got[4].Task != "OPS-7" {
+		t.Fatalf("got %+v", got)
+	}
+	if last := got[len(got)-1]; last.Confidence != "low" || last.User != "ai" || got[0].Confidence != "high" {
+		t.Fatalf("got %+v", last)
+	}
+}
+
+func TestTimelineJSONEmptyIsArray(t *testing.T) {
+	var b bytes.Buffer
+	WriteTimelineJSON(&b, nil)
+	if strings.TrimSpace(b.String()) != "[]" {
+		t.Fatalf("got %q", b.String())
 	}
 }

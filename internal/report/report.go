@@ -3,6 +3,7 @@ package report
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"io"
 	"slices"
@@ -172,4 +173,30 @@ func dur(d time.Duration) string {
 		return fmt.Sprintf("%dh%02dm", m/60, m%60)
 	}
 	return fmt.Sprintf("%dm", m)
+}
+
+// TimelineSegment is one attributed segment in `timeline -json`, for front-ends.
+type TimelineSegment struct {
+	Start      time.Time `json:"start"`
+	End        time.Time `json:"end"`
+	Sec        int64     `json:"sec"`
+	Label      string    `json:"label"`
+	Task       string    `json:"task,omitempty"`
+	User       string    `json:"user,omitempty"`
+	Meeting    bool      `json:"meeting,omitempty"`
+	Confidence string    `json:"confidence"`
+}
+
+// WriteTimelineJSON writes every segment unfolded; front-ends decide how to draw short ones.
+func WriteTimelineJSON(w io.Writer, segs []attrib.Segment) error {
+	out := make([]TimelineSegment, 0, len(segs))
+	for _, g := range segs {
+		conf := "high"
+		if g.Confidence == attrib.Low {
+			conf = "low"
+		}
+		out = append(out, TimelineSegment{Start: g.Start, End: g.End, Sec: int64(g.Duration() / time.Second), Label: g.Label,
+			Task: g.Task, User: g.User, Meeting: g.Meeting, Confidence: conf})
+	}
+	return json.NewEncoder(w).Encode(out)
 }

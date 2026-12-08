@@ -30,10 +30,14 @@ func runTimeline(args []string) error {
 	fs := flag.NewFlagSet("timeline", flag.ExitOnError)
 	date := fs.String("date", "", "day to show: YYYY-MM-DD, today or yesterday")
 	brief := fs.Duration("brief", time.Minute, "fold runs of segments shorter than this")
+	asJSON := fs.Bool("json", false, "print every segment as JSON, unfolded")
 	fs.Parse(args)
 	_, _, segs, err := daySegments(*date)
 	if err != nil {
 		return err
+	}
+	if *asJSON {
+		return report.WriteTimelineJSON(os.Stdout, segs)
 	}
 	report.WriteTimeline(os.Stdout, segs, *brief)
 	return nil
