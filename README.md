@@ -32,3 +32,7 @@ niriban init && systemctl --user daemon-reload && systemctl --user enable --now 
 eval "$(niriban shell-init zsh)"   # bash: same; fish: niriban shell-init fish | source
 niriban doctor
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE).
