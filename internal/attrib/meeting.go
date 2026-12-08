@@ -37,9 +37,11 @@ func newMeetings(opt *Options) *meetings {
 
 // observe opens and closes per-tab spans after a browser event changed the world.
 func (ms *meetings) observe(t time.Time, w *world) {
+	recording := w.browserRecording()
 	for id, tb := range w.tabs {
 		live := !joining(tb.title)
-		ms.track(ms.capture, id, t, live && tb.capturing, tb.title, true)
+		capturing := tb.capturing || recording && ms.opt.meetingURL(tb.url)
+		ms.track(ms.capture, id, t, live && capturing, tb.title, true)
 		ms.track(ms.audible, id, t, live && tb.audible && ms.opt.meetingURL(tb.url), tb.title, false)
 	}
 }

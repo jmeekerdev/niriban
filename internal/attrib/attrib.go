@@ -152,13 +152,15 @@ func Build(evs []event.Event, from, to time.Time, opt *Options) []Segment {
 			open(&slAt, e.TS)
 		case "idle.wake":
 			shut(&slAt, e.TS, &hard)
-		case "daemon.start": // a new run re-reports idle and lock; anything still open is stale
+		case "daemon.start": // a new run re-reports idle, lock and recording; anything still open is stale
 			shut(&idleAt, e.TS, &soft)
 			shut(&lockAt, e.TS, &soft)
 			shut(&slAt, e.TS, &hard)
+			clear(w.recording)
+			mt.observe(e.TS, w)
 		default:
 			w.apply(e)
-			if e.Source == "browser" {
+			if e.Source == "browser" || e.Source == "pipewire" {
 				mt.observe(e.TS, w)
 			}
 		}

@@ -133,3 +133,22 @@ func TestValidateRejectsShortDeadGapAndBadMeetingPattern(t *testing.T) {
 		t.Error("bad meeting pattern accepted")
 	}
 }
+
+func TestPipewireArgvUsesPackagedBinary(t *testing.T) {
+	c := Default()
+	if got := c.PipewireArgv()[0]; got != "pw-dump" {
+		t.Fatalf("unpackaged: got %q", got)
+	}
+	defer func(old string) { PwDump = old }(PwDump)
+	PwDump = "/nix/store/x-pipewire/bin/pw-dump"
+	if got := c.PipewireArgv()[0]; got != PwDump {
+		t.Fatalf("packaged: got %q", got)
+	}
+	if c.PipewireCommand[0] != "pw-dump" {
+		t.Fatal("PipewireArgv changed the config itself")
+	}
+	c.PipewireCommand = []string{"/opt/pw-dump", "--monitor"}
+	if got := c.PipewireArgv()[0]; got != "/opt/pw-dump" {
+		t.Fatalf("custom command was replaced: %q", got)
+	}
+}

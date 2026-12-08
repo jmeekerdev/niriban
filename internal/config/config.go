@@ -24,6 +24,7 @@ type Config struct {
 	RetentionDays     int      `toml:"retention_days"`
 	MinReportMinutes  int      `toml:"min_report_minutes"`
 	SwayidleCommand   []string `toml:"swayidle_command"`
+	PipewireCommand   []string `toml:"pipewire_command"`
 	MeetingURLs       []string `toml:"meeting_url_patterns"`
 	Redact            []string `toml:"redact_patterns"`
 	DeadGap           Duration `toml:"dead_gap"`
@@ -60,6 +61,18 @@ func (d *Duration) UnmarshalText(b []byte) error {
 
 func (d Duration) MarshalText() ([]byte, error) { return []byte(d.String()), nil }
 
+// PwDump is the packaged pw-dump binary, set with -ldflags -X; it stands in for a bare "pw-dump" at run time.
+var PwDump string
+
+// PipewireArgv is pipewire_command, with a bare "pw-dump" pointed at the packaged binary when there is one.
+func (c Config) PipewireArgv() []string {
+	argv := slices.Clone(c.PipewireCommand)
+	if len(argv) > 0 && argv[0] == "pw-dump" && PwDump != "" {
+		argv[0] = PwDump
+	}
+	return argv
+}
+
 // Default returns the built-in configuration.
 func Default() Config {
 	return Config{
@@ -71,6 +84,7 @@ func Default() Config {
 		RetentionDays:     90,
 		MinReportMinutes:  10,
 		SwayidleCommand:   []string{"swayidle", "-w"},
+		PipewireCommand:   []string{"pw-dump", "--monitor", "--no-colors"},
 		MeetingURLs:       []string{`^https://teams\.microsoft\.com/`, `^https://teams\.cloud\.microsoft/`},
 		DeadGap:           Duration{3 * time.Minute},
 		BrowserApps:       []string{"brave", "chromium", "google-chrome", "chrome-", "microsoft-edge", "vivaldi", "firefox"},

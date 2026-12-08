@@ -51,6 +51,9 @@ var schemas = map[string]map[string]fields{
 		"snapshot":    {"focused_window_id": tInt},
 		"media":       {"window_id": tInt, "tab_id": tInt, "capturing": tBool},
 	},
+	"pipewire": {
+		"capture": {"app": tString, "capturing": tBool},
+	},
 	"sync": {
 		"job_result": {"job_id": tString, "status": tString, "error": tString, "url": tString},
 	},

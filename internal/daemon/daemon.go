@@ -16,6 +16,7 @@ import (
 	"github.com/jmeekerdev/niriban/internal/collect/idle"
 	"github.com/jmeekerdev/niriban/internal/collect/logind"
 	"github.com/jmeekerdev/niriban/internal/collect/niri"
+	"github.com/jmeekerdev/niriban/internal/collect/pipewire"
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/event"
 	"github.com/jmeekerdev/niriban/internal/ingest"
@@ -110,6 +111,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 	} else {
 		d.Log.Warn("NIRI_SOCKET not set; window focus will not be recorded")
 	}
+	pw := &pipewire.Collector{Command: d.Config.PipewireArgv(), Log: d.Log}
+	spawn(func() { pw.Run(ctx, events) })
 	idleSource := &idle.Source{
 		Mode:    d.Config.IdleSource,
 		Socket:  d.WaylandSocket,

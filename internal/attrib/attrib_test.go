@@ -194,6 +194,44 @@ func TestAudibleOnlyMeetingNeedsMinimumLength(t *testing.T) {
 	)
 }
 
+// PipeWire shows the browser recording: an open meeting-site tab is a captured meeting, no sound needed.
+func TestBrowserRecordingWithMeetingTabIsCapturedMeeting(t *testing.T) {
+	teams := "https://teams.cloud.microsoft/"
+	mic := func(hms string, on bool) event.Event {
+		return ev(hms, "pipewire", "capture", kv{"app": "brave", "capturing": on})
+	}
+	evs := log("10:00:00", "10:20:00",
+		terminal("10:00:00"),
+		mic("10:02:00", true), // no meeting tab yet: e.g. a voice search
+		mic("10:03:00", false),
+		tabEv("10:04:00", "tab", 9, teams, "Standup | Microsoft Teams", false),
+		mic("10:05:00", true),
+		ev("10:06:00", "idle", "start", kv{"since_sec": 0}),
+		mic("10:15:00", false),
+		ev("10:15:00", "idle", "end", kv{}),
+	)
+	check(t, Build(evs, at("10:00:00"), at("10:20:00"), opts(t, nil)),
+		"10:00:00-10:05:00 Terminal ?",
+		"10:05:00-10:15:00 Meeting: Standup",
+		"10:15:00-10:20:00 Terminal ?",
+	)
+}
+
+func TestDaemonStartForgetsRecording(t *testing.T) {
+	teams := "https://teams.cloud.microsoft/"
+	evs := log("10:00:00", "10:10:00",
+		terminal("10:00:00"),
+		tabEv("10:00:00", "tab", 9, teams, "Standup | Microsoft Teams", false),
+		ev("10:01:00", "pipewire", "capture", kv{"app": "brave", "capturing": true}),
+		ev("10:04:00", "daemon", "start", kv{}), // crashed while recording; the new run sees nothing
+	)
+	check(t, Build(evs, at("10:00:00"), at("10:10:00"), opts(t, nil)),
+		"10:00:00-10:01:00 Terminal ?",
+		"10:01:00-10:04:00 Meeting: Standup",
+		"10:04:00-10:10:00 Terminal ?",
+	)
+}
+
 // Live view: a pause in an audio-only meeting keeps it current until the pause outlasts audibleHold.
 func TestAudibleMeetingHoldsThroughPauseAtEnd(t *testing.T) {
 	teams := "https://teams.microsoft.com/"

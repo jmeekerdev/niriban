@@ -215,6 +215,11 @@ whether the tab currently holds a microphone or camera, as a plain yes/no,
 which marks a call even when nobody else is talking. Reload any meeting tab
 that was already open when you installed or updated the extension.
 
+The daemon also watches PipeWire (through `pw-dump`) for apps recording from a
+mic or camera. A browser recording while a meeting-site tab is open counts as a
+call from its first second. This works even when a site opens the mic in a way
+the extension can't see, as Teams sometimes does.
+
 ---
 
 ## Upgrading
@@ -303,6 +308,7 @@ retention_days       = 90                  # raw events older than this are dele
 min_report_minutes   = 10                  # contexts shorter than this fold into "small stuff" in `today`
 dead_gap             = "3m0s"              # a gap between events longer than this counts as off
 swayidle_command     = ["swayidle", "-w"]  # used when idle_source is swayidle, or auto without input idle
+pipewire_command     = ["pw-dump", "--monitor", "--no-colors"]  # mic/camera capture; [] disables
 meeting_url_patterns = ['^https://teams\.microsoft\.com/', '^https://teams\.cloud\.microsoft/']
 redact_patterns      = []                  # extra regexes redacted from commands and prompts
 browser_app_ids      = ["brave", "chromium", "google-chrome", "chrome-", "microsoft-edge", "vivaldi", "firefox"]
@@ -355,6 +361,9 @@ Unknown keys are rejected, so `doctor` reports typos.
   toggles) will then hide time away from the keyboard.
 - **`idle: ... not found in PATH`**: the compositor lacks input idle and swayidle
   isn't installed. Install swayidle, or set `idle_source = "none"`.
+- **`pipewire: pw-dump not found`** (warning): install PipeWire's tools
+  (`pipewire` on most distros; the Nix package finds it itself). Until then,
+  calls are detected only from sound and the browser extension.
 - **`logind: lock and suspend will not be recorded`** (warning): the daemon
   can't reach systemd-logind (or elogind) on the system bus, or you have no
   graphical session. Away time from suspend is then inferred from gaps instead.

@@ -41,11 +41,12 @@ type world struct {
 	shown      map[int64]int64 // niri window → browser window it last matched, for when tab titles change first
 	shells     map[int64]*proc
 	claude     map[string]*proc
+	recording  map[string]bool // apps PipeWire shows capturing mic or camera
 }
 
 func newWorld(opt *Options) *world {
 	return &world{opt: opt, tabs: map[int64]*tab{}, active: map[int64]int64{}, browserWin: -1, shown: map[int64]int64{},
-		shells: map[int64]*proc{}, claude: map[string]*proc{}}
+		shells: map[int64]*proc{}, claude: map[string]*proc{}, recording: map[string]bool{}}
 }
 
 func (w *world) apply(e event.Event) {
@@ -55,6 +56,12 @@ func (w *world) apply(e event.Event) {
 		w.focus = &focus{appID: str(d, "app_id"), title: str(d, "title"), window: num(d, "window_id"), pid: num(d, "pid"), uid: e.UID}
 	case "niri.unfocus":
 		w.focus = nil
+	case "pipewire.capture":
+		if app := str(d, "app"); flag(d, "capturing") {
+			w.recording[app] = true
+		} else {
+			delete(w.recording, app)
+		}
 	case "browser.tab":
 		w.active[num(d, "window_id")] = num(d, "tab_id")
 		w.updateTab(d)
@@ -86,6 +93,21 @@ func (w *world) apply(e event.Event) {
 		p.update(e)
 		p.running = e.Kind != "session_end"
 	}
+}
+
+// browserRecording reports whether a browser holds the mic or camera, as PipeWire sees it.
+func (w *world) browserRecording() bool {
+	for app := range w.recording {
+		if isBrowser(app, w.opt.browserApps) {
+			return true
+		}
+	}
+	return false
+}
+
+// isBrowser matches a PipeWire app name ("brave", "google-chrome") against the browser app-id prefixes.
+func isBrowser(app string, prefixes []string) bool {
+	return hasPrefix(app, prefixes) || slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(p, app+"-") })
 }
 
 func (w *world) tab(id int64) *tab {

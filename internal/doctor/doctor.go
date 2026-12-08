@@ -56,6 +56,7 @@ func Run(ctx context.Context, env Env) []Result {
 	checkNiri(ctx, env, add)
 	checkIdle(ctx, env, add)
 	checkLogind(ctx, env, add)
+	checkPipewire(env, add)
 	checkDaemon(env, add)
 	checkHTTP(ctx, env, add)
 	checkShared(env, add)
@@ -109,6 +110,20 @@ func checkIdle(ctx context.Context, env Env, add adder) {
 		return
 	}
 	add(Warn, "idle", "using swayidle; idle inhibitors (video, keep-awake) will hide away time")
+}
+
+// checkPipewire looks for pw-dump, which reveals a browser holding the mic during a call.
+func checkPipewire(env Env, add adder) {
+	cmd := env.Config.PipewireArgv()
+	if len(cmd) == 0 {
+		add(Warn, "pipewire", "pipewire_command is empty; meetings are detected from sound and the browser extension only")
+		return
+	}
+	if _, err := exec.LookPath(cmd[0]); err != nil {
+		add(Warn, "pipewire", "%s not found; meetings are detected from sound and the browser extension only", cmd[0])
+		return
+	}
+	add(OK, "pipewire", "mic/camera capture via %s", cmd[0])
 }
 
 func checkLogind(ctx context.Context, env Env, add adder) {
