@@ -82,7 +82,18 @@ func (ms *meetings) finish(end time.Time, opt *Options) []meeting {
 	heard = slices.DeleteFunc(joinMeetings(heard, audibleHold), func(m meeting) bool {
 		return m.len() < audibleMin || m.sound < audibleSound
 	})
+	holdTail(captured, end, captureJoin)
+	holdTail(heard, end, audibleHold)
 	return append(captured, heard...)
+}
+
+// holdTail runs a meeting that went quiet within tol of end on to end: the pause may still be bridged.
+func holdTail(ms []meeting, end time.Time, tol time.Duration) {
+	for i := range ms {
+		if !ms[i].end.Before(end.Add(-tol)) {
+			ms[i].end = end
+		}
+	}
 }
 
 // joinMeetings merges spans (from any tab) that overlap or sit within tol, keeping the latest name.

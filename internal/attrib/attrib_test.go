@@ -194,6 +194,26 @@ func TestAudibleOnlyMeetingNeedsMinimumLength(t *testing.T) {
 	)
 }
 
+// Live view: a pause in an audio-only meeting keeps it current until the pause outlasts audibleHold.
+func TestAudibleMeetingHoldsThroughPauseAtEnd(t *testing.T) {
+	teams := "https://teams.microsoft.com/"
+	evs := log("11:00:00", "11:12:00",
+		terminal("11:00:00"),
+		tabEv("11:05:00", "audible", 9, teams, "Standup | Microsoft Teams", true),
+		ev("11:05:00", "idle", "start", kv{"since_sec": 0}),
+		tabEv("11:08:00", "audible", 9, teams, "Standup | Microsoft Teams", false),
+	)
+	sofar := slices.DeleteFunc(slices.Clone(evs), func(e event.Event) bool { return e.TS.After(at("11:09:30")) })
+	check(t, Build(sofar, at("11:00:00"), at("11:09:30"), opts(t, nil)),
+		"11:00:00-11:05:00 Terminal ?",
+		"11:05:00-11:09:30 Meeting: Standup ?",
+	)
+	check(t, Build(evs, at("11:00:00"), at("11:12:00"), opts(t, nil)),
+		"11:00:00-11:05:00 Terminal ?",
+		"11:05:00-11:08:00 Meeting: Standup ?",
+	)
+}
+
 func TestClaudeSessionRulesAndClipping(t *testing.T) {
 	claude := func(hms, kind string) event.Event {
 		return ev(hms, "claude", kind, kv{"session_id": "s1", "cwd": "/home/claude/work/infra", "repo": "infra",
