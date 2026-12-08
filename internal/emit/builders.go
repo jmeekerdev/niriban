@@ -7,7 +7,7 @@ import (
 	"os"
 	"unicode/utf8"
 
-	"niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/event"
 )
 
 // MaxPrompt is how much of a Claude prompt is kept.

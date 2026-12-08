@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/event"
 )
 
 func newIngester(t *testing.T) (*Ingester, chan event.Event) {

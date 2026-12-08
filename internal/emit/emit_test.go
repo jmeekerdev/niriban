@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/event"
 )
 
 func validate(t *testing.T, w event.Wire) event.Event {

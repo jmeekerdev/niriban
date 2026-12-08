@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/event"
 )
 
 const (

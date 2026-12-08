@@ -6,9 +6,9 @@ import (
 	"io"
 	"os"
 
-	"niriban/internal/config"
-	"niriban/internal/emit"
-	"niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/config"
+	"github.com/jmeekerdev/niriban/internal/emit"
+	"github.com/jmeekerdev/niriban/internal/event"
 )
 
 // runEmit never fails visibly: hooks must not break prompts or leak output into Claude's context.

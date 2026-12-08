@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"niriban/internal/config"
-	"niriban/internal/shellhook"
+	"github.com/jmeekerdev/niriban/internal/config"
+	"github.com/jmeekerdev/niriban/internal/shellhook"
 )
 
 func runShellInit(args []string) error {

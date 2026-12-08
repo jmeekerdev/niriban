@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"niriban/internal/config"
-	"niriban/internal/emit"
-	"niriban/internal/event"
-	"niriban/internal/store"
+	"github.com/jmeekerdev/niriban/internal/config"
+	"github.com/jmeekerdev/niriban/internal/emit"
+	"github.com/jmeekerdev/niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/store"
 )
 
 func TestDaemonRecordsEmittedEventsEndToEnd(t *testing.T) {

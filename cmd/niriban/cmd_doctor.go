@@ -9,9 +9,9 @@ import (
 	"os"
 	"time"
 
-	"niriban/internal/config"
-	"niriban/internal/doctor"
-	"niriban/internal/store"
+	"github.com/jmeekerdev/niriban/internal/config"
+	"github.com/jmeekerdev/niriban/internal/doctor"
+	"github.com/jmeekerdev/niriban/internal/store"
 )
 
 func runDoctor(args []string) error {

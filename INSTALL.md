@@ -1,0 +1,286 @@
+# Installing niriban
+
+niriban has three parts:
+
+| Part | Runs as | Purpose |
+|---|---|---|
+| `niriban daemon` | you, as a systemd user service | records events into `~/.local/share/niriban/niriban.db` |
+| shell + Claude Code hooks | you, and optionally a sandboxed agent user | send command and session events with `niriban emit` |
+| browser extension | your browser | sends active-tab, focus, audio and interaction metadata |
+
+Requirements: Linux, the [Niri](https://github.com/YaLTeR/niri) compositor
+(developed against 26.04), `swayidle` for idle detection, and a Chromium-based
+browser for the extension.
+
+Choose **A (NixOS / home-manager)** or **B (any distro)**, then continue with
+**Browser extension** and **Verify**.
+
+---
+
+## A. NixOS with flakes
+
+### 1. Add the input
+
+```nix
+# flake.nix of your system configuration
+inputs.niriban.url = "github:jmeekerdev/niriban";
+```
+
+### 2. System module (only needed for a sandboxed agent user)
+
+If you run Claude Code (or other tools) as a separate Unix user, that user
+sends events through a group-writable socket in `/var/lib/niriban`. The NixOS
+module creates the `niriban` group and that directory:
+
+```nix
+# nixosConfigurations.<host>.modules
+niriban.nixosModules.default
+{
+  services.niriban = {
+    enable = true;
+    owner = "alice";             # the user who runs the daemon
+    agentUsers = [ "claude" ];   # users allowed to send shell/claude events
+  };
+}
+```
+
+Skip this step if everything runs as one user.
+
+### 3. home-manager module
+
+For the user who runs the daemon:
+
+```nix
+# home-manager configuration for alice
+imports = [ inputs.niriban.homeManagerModules.default ];
+services.niriban.enable = true;
+# optional: written to ~/.config/niriban/config.toml (see Configuration)
+# services.niriban.settings = { idle_timeout = "3m"; };
+```
+
+This installs `niriban` and `swayidle`, a `niriban.service` user unit tied to
+`graphical-session.target`, and shell hooks for every shell home-manager
+manages (`programs.bash`, `programs.zsh`, `programs.fish`).
+
+For the agent user (hooks only, no daemon):
+
+```nix
+imports = [ inputs.niriban.homeManagerModules.default ];
+services.niriban = { enable = true; daemon = false; };
+```
+
+If the agent user has no home-manager, add
+`inputs.niriban.packages.${system}.default` to `environment.systemPackages`
+and set up its hooks by hand (see **Shell hooks** in section B).
+
+Rebuild, then log out and back in so the user service starts with the graphical session.
+
+### 4. Claude Code hooks
+
+As each user who runs Claude Code, merge the `hooks` from
+`niriban shell-init claude` into `~/.claude/settings.json`. The hook
+prints nothing and always exits 0, so it never affects Claude.
+
+---
+
+## B. Any distro (static binary)
+
+### 1. Prerequisites
+
+| Need | Arch | Debian / Ubuntu | Fedora |
+|---|---|---|---|
+| Go 1.26 or newer (build only) | `pacman -S go` | `apt install golang-go` | `dnf install golang` |
+| swayidle | `pacman -S swayidle` | `apt install swayidle` | `dnf install swayidle` |
+| git (to get the extension) | `pacman -S git` | `apt install git` | `dnf install git` |
+
+If your distro's Go is older than 1.26 but at least 1.21, the `go` command
+downloads the right toolchain by itself (`GOTOOLCHAIN=auto`, the default).
+Otherwise install Go from <https://go.dev/dl/>.
+
+Make sure `~/.local/bin` (or `~/go/bin` for `go install`) is on your `PATH`.
+
+### 2. Install the binary
+
+Pick one:
+
+```sh
+# a) go install: puts niriban in ~/go/bin (or $GOBIN)
+CGO_ENABLED=0 go install github.com/jmeekerdev/niriban/cmd/niriban@latest
+
+# b) from a clone: the clone is also what you load the browser extension from
+git clone https://github.com/jmeekerdev/niriban.git ~/src/niriban
+cd ~/src/niriban
+CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o ~/.local/bin/niriban ./cmd/niriban
+
+# c) copy a binary built elsewhere: it's statically linked and has no runtime dependencies
+scp otherhost:.local/bin/niriban ~/.local/bin/
+```
+
+Check it with `niriban version`.
+
+If an agent user also needs the binary, install a copy system-wide so its
+hooks can find `niriban` on its `PATH`:
+
+```sh
+sudo install -m 755 "$(command -v niriban)" /usr/local/bin/niriban
+```
+
+### 3. Initialise
+
+```sh
+niriban init
+```
+
+This writes `~/.config/niriban/config.toml`, creates the extension token at
+`~/.config/niriban/token` (mode 0600), and installs
+`~/.config/systemd/user/niriban.service`. It then prints the remaining steps.
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now niriban
+```
+
+The daemon needs `NIRI_SOCKET` and `WAYLAND_DISPLAY` in the systemd user
+environment. Starting Niri with `niri-session` imports them. Otherwise run
+`systemctl --user import-environment NIRI_SOCKET WAYLAND_DISPLAY` from your
+Niri startup.
+
+Without systemd, start `niriban daemon` from your Niri config
+(`spawn-at-startup "niriban" "daemon"`).
+
+### 4. Shell hooks
+
+Add the hook for each shell you use, as your user and as the agent user:
+
+```sh
+# ~/.bashrc
+eval "$(niriban shell-init bash)"
+# ~/.zshrc
+eval "$(niriban shell-init zsh)"
+# ~/.config/fish/config.fish
+niriban shell-init fish | source
+```
+
+Commands that start with a space are not recorded. In bash this needs
+`HISTCONTROL=ignorespace`, or `ignoreboth`.
+
+### 5. Claude Code hooks
+
+Same as section A, step 4: merge the output of `niriban shell-init claude`
+into `~/.claude/settings.json`.
+
+### 6. Shared socket for an agent user (optional)
+
+Run once, as root:
+
+```sh
+groupadd -f niriban
+usermod -aG niriban claude                     # the agent user
+install -d -m 2710 -o alice -g niriban /var/lib/niriban
+install -d -m 2750 -o alice -g niriban /var/lib/niriban/outbox
+systemctl --user restart niriban               # as alice
+```
+
+The agent user can then send `shell` and `claude` events, and nothing else.
+It can't read the database, and the socket never replies.
+
+---
+
+## Browser extension
+
+The extension isn't published in a store. Load it unpacked from a clone of
+this repository. Keep the clone at a stable path, because the browser
+remembers the extension by that path.
+
+1. Open `brave://extensions` (or `chrome://extensions`) and turn on
+   **Developer mode**.
+2. Click **Load unpacked** and choose the repository's `extension/` folder.
+3. Open the extension's **Details → Extension options**.
+4. Paste the contents of `~/.config/niriban/token`, leave the port at
+   `47321` unless you changed `http_addr`, and click **Save** and then **Test connection**.
+5. Optionally, list domains that must never be reported (one per line;
+   subdomains are included).
+
+The extension sends only origin + path, never query strings, fragments or
+page contents. Incognito tabs are never reported.
+
+---
+
+## Upgrading
+
+- **NixOS:** `nix flake update niriban` in your configuration, then rebuild.
+- **go install:** run the same `go install …@latest` again.
+- **From a clone:** `git pull`, rebuild with the same `go build` command, then
+  reload the extension from `brave://extensions` if `extension/` changed.
+
+Then restart the daemon with `systemctl --user restart niriban`. If you copied
+the binary to `/usr/local/bin` for an agent user, copy it again.
+The database is migrated automatically on start.
+
+---
+
+## Verify
+
+```sh
+niriban doctor            # every component; FAIL lines need attention
+niriban events --since 10m
+```
+
+`doctor` checks the Niri socket, swayidle, the daemon socket, the extension
+endpoint and token, the shared socket and the database. It also shows when
+each source (niri, idle, shell, browser, claude) last reported, per user.
+
+---
+
+## Configuration
+
+`~/.config/niriban/config.toml`. Every key is optional; these are the defaults:
+
+```toml
+http_addr            = "127.0.0.1:47321"   # extension endpoint; must be a loopback address
+idle_timeout         = "2m0s"              # no input for this long counts as away
+heartbeat_interval   = "1m0s"
+title_debounce       = "5s"                # max rate for recording title-only changes
+retention_days       = 90                  # raw events older than this are deleted
+min_report_minutes   = 10
+swayidle_command     = ["swayidle", "-w"]  # [] disables idle detection
+meeting_url_patterns = ['^https://teams\.microsoft\.com/', '^https://teams\.cloud\.microsoft/']
+redact_patterns      = []                  # extra regexes redacted from commands and prompts
+```
+
+Unknown keys are rejected, so `doctor` reports typos.
+
+## Files
+
+| Path | Contents |
+|---|---|
+| `~/.config/niriban/config.toml` | configuration |
+| `~/.config/niriban/token` | extension bearer token (0600) |
+| `~/.local/share/niriban/niriban.db` | event database (0600) |
+| `$XDG_RUNTIME_DIR/niriban/ingest.sock` | private ingest socket (0600) |
+| `/var/lib/niriban/ingest.sock` | shared ingest socket for agent users (optional) |
+
+## Troubleshooting
+
+- **`niri: NIRI_SOCKET is not set`**: the user service didn't inherit Niri's
+  environment. See the `import-environment` note in section B, step 3.
+- **`idle: swayidle not found`**: install swayidle, or set
+  `swayidle_command = []` to run without idle detection.
+- **`extension endpoint: connection refused`**: the daemon isn't running,
+  or another program holds the port. Change `http_addr` and the port in the
+  extension options to match.
+- **`shared socket ... chown`**: `/var/lib/niriban` must be setgid (mode
+  `2710`) or the daemon's user must be in the `niriban` group.
+- **No events from the agent user**: check that it's in the `niriban` group
+  (`id claude`). Then try
+  `NIRIBAN_DEBUG=1 niriban emit idle end` as that user, which prints the error.
+
+## Uninstall
+
+```sh
+systemctl --user disable --now niriban
+rm -rf ~/.config/niriban ~/.local/share/niriban ~/.config/systemd/user/niriban.service
+```
+
+Then remove the shell and Claude hooks, the extension, and `/var/lib/niriban`
+and the `niriban` group if you created them.

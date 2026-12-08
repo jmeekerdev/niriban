@@ -1,6 +1,6 @@
-module niriban
+module github.com/jmeekerdev/niriban
 
-go 1.27.4
+go 1.26.0
 
 require (
 	github.com/BurntSushi/toml v1.6.0

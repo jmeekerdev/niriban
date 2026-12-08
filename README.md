@@ -18,32 +18,16 @@ nix flake check        # Go tests + extension tests
 
 Without Nix: `CGO_ENABLED=0 go build -o bin/niriban ./cmd/niriban`.
 
-## Try it
+## Install
+
+See [INSTALL.md](INSTALL.md) for NixOS/home-manager, other distros, the
+browser extension, agent-user setup and configuration.
+
+Quick try from a checkout:
 
 ```sh
-niriban init                       # config.toml, token, systemd user unit
-systemctl --user enable --now niriban
-eval "$(niriban shell-init zsh)"   # or bash; fish: niriban shell-init fish | source
+CGO_ENABLED=0 go build -o ~/.local/bin/niriban ./cmd/niriban
+niriban init && systemctl --user daemon-reload && systemctl --user enable --now niriban
+eval "$(niriban shell-init zsh)"   # bash: same; fish: niriban shell-init fish | source
 niriban doctor
-niriban events --since 10m
-```
-
-Browser: open `chrome://extensions` (or `brave://extensions`), enable developer
-mode, "Load unpacked" → `extension/`, then paste `~/.config/niriban/token` into
-the extension's options page and press "Test connection".
-
-## NixOS
-
-```nix
-# flake inputs: niriban.url = "git+file:///path/to/niriban";  (or your remote)
-# NixOS configuration: shared socket directory for the agent user
-imports = [ niriban.nixosModules.default ];
-services.niriban = { enable = true; owner = "alice"; agentUsers = [ "claude" ]; };
-
-# home-manager (your user)
-imports = [ niriban.homeManagerModules.default ];
-services.niriban.enable = true;
-
-# home-manager (agent user): hooks only
-services.niriban = { enable = true; daemon = false; };
 ```

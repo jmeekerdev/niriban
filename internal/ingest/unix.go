@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/event"
 )
 
 const (

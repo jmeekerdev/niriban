@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/event"
 )
 
 // Policy names a listener and the event sources it may accept.

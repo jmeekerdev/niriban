@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/event"
 )
 
 // fakeNiri answers EventStream with the given lines, then holds the connection open.

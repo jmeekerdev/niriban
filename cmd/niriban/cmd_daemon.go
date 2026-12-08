@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"niriban/internal/config"
-	"niriban/internal/daemon"
+	"github.com/jmeekerdev/niriban/internal/config"
+	"github.com/jmeekerdev/niriban/internal/daemon"
 )
 
 func runDaemon(args []string) error {

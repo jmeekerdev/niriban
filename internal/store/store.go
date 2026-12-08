@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/event"
 
 	_ "modernc.org/sqlite"
 )

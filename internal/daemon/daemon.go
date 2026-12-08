@@ -12,12 +12,12 @@ import (
 	"sync"
 	"time"
 
-	"niriban/internal/collect/idle"
-	"niriban/internal/collect/niri"
-	"niriban/internal/config"
-	"niriban/internal/event"
-	"niriban/internal/ingest"
-	"niriban/internal/store"
+	"github.com/jmeekerdev/niriban/internal/collect/idle"
+	"github.com/jmeekerdev/niriban/internal/collect/niri"
+	"github.com/jmeekerdev/niriban/internal/config"
+	"github.com/jmeekerdev/niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/ingest"
+	"github.com/jmeekerdev/niriban/internal/store"
 )
 
 // Daemon is the niriban service.

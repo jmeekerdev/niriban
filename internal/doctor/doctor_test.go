@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"niriban/internal/config"
-	"niriban/internal/event"
-	"niriban/internal/store"
+	"github.com/jmeekerdev/niriban/internal/config"
+	"github.com/jmeekerdev/niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/store"
 )
 
 func TestDoctorReportsMissingPiecesAndLastSeen(t *testing.T) {

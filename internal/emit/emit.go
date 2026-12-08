@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"niriban/internal/event"
-	"niriban/internal/procfs"
+	"github.com/jmeekerdev/niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/procfs"
 )
 
 const dialTimeout = 250 * time.Millisecond

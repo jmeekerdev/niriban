@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/event"
 )
 
 func openTemp(t *testing.T) (*Store, string) {

@@ -5,8 +5,8 @@ import (
 	"log/slog"
 	"time"
 
-	"niriban/internal/event"
-	"niriban/internal/procfs"
+	"github.com/jmeekerdev/niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/procfs"
 )
 
 // Collector turns Niri's event stream into niriban events, reconnecting when Niri restarts.
