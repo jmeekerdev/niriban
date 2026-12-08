@@ -1,6 +1,7 @@
 package attrib
 
 import (
+	"maps"
 	"slices"
 	"time"
 )
@@ -37,10 +38,14 @@ func newMeetings(opt *Options) *meetings {
 
 // observe opens and closes per-tab spans after a browser event changed the world.
 func (ms *meetings) observe(t time.Time, w *world) {
-	recording := w.browserRecording()
-	for id, tb := range w.tabs {
+	call := int64(-1)
+	if w.browserRecording() {
+		call = w.callTab()
+	}
+	for _, id := range w.tabIDs() {
+		tb := w.tabs[id]
 		live := !joining(tb.title)
-		capturing := tb.capturing || recording && ms.opt.meetingURL(tb.url)
+		capturing := tb.capturing || id == call
 		ms.track(ms.capture, id, t, live && capturing, tb.title, true)
 		ms.track(ms.audible, id, t, live && tb.audible && ms.opt.meetingURL(tb.url), tb.title, false)
 	}
@@ -65,7 +70,8 @@ func (ms *meetings) track(open map[int64]*meeting, id int64, t time.Time, on boo
 // meetings sorted by start; captured spans come first so they win any overlap.
 func (ms *meetings) finish(end time.Time, opt *Options) []meeting {
 	for _, open := range []map[int64]*meeting{ms.capture, ms.audible} {
-		for id, m := range open {
+		for _, id := range slices.Sorted(maps.Keys(open)) {
+			m := open[id]
 			m.end = end
 			m.sound = m.len()
 			ms.done = append(ms.done, *m)
@@ -100,7 +106,7 @@ func holdTail(ms []meeting, end time.Time, tol time.Duration) {
 
 // joinMeetings merges spans (from any tab) that overlap or sit within tol, keeping the latest name.
 func joinMeetings(ms []meeting, tol time.Duration) []meeting {
-	slices.SortFunc(ms, func(a, b meeting) int { return a.start.Compare(b.start) })
+	slices.SortStableFunc(ms, func(a, b meeting) int { return a.start.Compare(b.start) })
 	var out []meeting
 	for _, m := range ms {
 		if n := len(out); n > 0 && !m.start.After(out[n-1].end.Add(tol)) {

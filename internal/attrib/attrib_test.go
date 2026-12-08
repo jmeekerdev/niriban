@@ -217,6 +217,28 @@ func TestBrowserRecordingWithMeetingTabIsCapturedMeeting(t *testing.T) {
 	)
 }
 
+// Brave was killed: its old Teams tab was never closed. Only the newest meeting tab is in the call.
+func TestRecordingCreditsNewestMeetingTabOnly(t *testing.T) {
+	teams := "https://teams.cloud.microsoft/"
+	evs := log("10:00:00", "10:20:00",
+		terminal("10:00:00"),
+		tabEv("10:00:00", "tab", 9, teams, "Standup | Microsoft Teams", false),
+		ev("10:05:00", "browser", "snapshot", kv{"focused_window_id": 1}), // Brave restarted
+		tabEv("10:06:00", "tab", 20, teams, "Retro | Microsoft Teams", false),
+		tabEv("10:07:00", "tab", 21, "https://example.com/", "Docs", false),
+		ev("10:08:00", "pipewire", "capture", kv{"app": "brave", "capturing": true}),
+		ev("10:18:00", "pipewire", "capture", kv{"app": "brave", "capturing": false}),
+	)
+	want := []string{
+		"10:00:00-10:08:00 Terminal ?",
+		"10:08:00-10:18:00 Meeting: Retro",
+		"10:18:00-10:20:00 Terminal ?",
+	}
+	for range 20 { // tabs live in a map: the answer must not depend on its order
+		check(t, Build(evs, at("10:00:00"), at("10:20:00"), opts(t, nil)), want...)
+	}
+}
+
 func TestDaemonStartForgetsRecording(t *testing.T) {
 	teams := "https://teams.cloud.microsoft/"
 	evs := log("10:00:00", "10:10:00",

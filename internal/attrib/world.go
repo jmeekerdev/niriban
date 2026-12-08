@@ -1,6 +1,7 @@
 package attrib
 
 import (
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -19,6 +20,7 @@ type focus struct {
 type tab struct {
 	url, title         string
 	audible, capturing bool
+	seen               time.Time // last tab report; tabs of a killed browser are never closed, only go quiet
 }
 
 // proc is a shell or Claude session, linked to a terminal window through its ancestor PIDs.
@@ -64,9 +66,9 @@ func (w *world) apply(e event.Event) {
 		}
 	case "browser.tab":
 		w.active[num(d, "window_id")] = num(d, "tab_id")
-		w.updateTab(d)
+		w.updateTab(d, e.TS)
 	case "browser.audible":
-		w.updateTab(d)
+		w.updateTab(d, e.TS)
 	case "browser.focus":
 		if id := num(d, "window_id"); id >= 0 { // -1: Brave lost focus, maybe to its own popup
 			w.browserWin = id
@@ -119,9 +121,28 @@ func (w *world) tab(id int64) *tab {
 	return t
 }
 
-func (w *world) updateTab(d map[string]any) {
+func (w *world) updateTab(d map[string]any, at time.Time) {
 	t := w.tab(num(d, "tab_id"))
-	t.url, t.title, t.audible = str(d, "url"), str(d, "title"), flag(d, "audible")
+	t.url, t.title, t.audible, t.seen = str(d, "url"), str(d, "title"), flag(d, "audible"), at
+}
+
+// tabIDs lists tab ids in a fixed order, so results never depend on map iteration.
+func (w *world) tabIDs() []int64 {
+	ids := slices.Collect(maps.Keys(w.tabs))
+	slices.Sort(ids)
+	return ids
+}
+
+// callTab picks the meeting-site tab a recording browser is most likely in: the last one reported, or -1.
+func (w *world) callTab() int64 {
+	best := int64(-1)
+	for _, id := range w.tabIDs() {
+		t := w.tabs[id]
+		if w.opt.meetingURL(t.url) && (best < 0 || t.seen.After(w.tabs[best].seen)) {
+			best = id
+		}
+	}
+	return best
 }
 
 func (w *world) shell(pid int64) *proc {
