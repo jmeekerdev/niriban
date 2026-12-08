@@ -11,12 +11,12 @@
     {
       "matches": ["https://teams.microsoft.com/*", "https://teams.cloud.microsoft/*", "https://teams.live.com/*",
         "https://meet.google.com/*", "https://*.zoom.us/*"],
-      "js": ["media.js"], "world": "MAIN", "all_frames": true, "run_at": "document_start"
+      "js": ["media.js"], "world": "MAIN", "all_frames": true, "match_about_blank": true, "match_origin_as_fallback": true, "run_at": "document_start"
     },
     {
       "matches": ["https://teams.microsoft.com/*", "https://teams.cloud.microsoft/*", "https://teams.live.com/*",
         "https://meet.google.com/*", "https://*.zoom.us/*"],
-      "js": ["relay.js"], "all_frames": true, "run_at": "document_start"
+      "js": ["relay.js"], "all_frames": true, "match_about_blank": true, "match_origin_as_fallback": true, "run_at": "document_start"
     }
   ],
   "options_page": "options.html",
