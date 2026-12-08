@@ -1,0 +1,74 @@
+pragma Singleton
+import Quickshell
+import Quickshell.Io
+import QtQuick
+
+// User preferences, persisted to ~/.config/niriban/shell.json and reloaded when the file changes.
+Singleton {
+    id: root
+
+    readonly property string dir: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/niriban"
+    readonly property alias s: adapter
+    // True once shell.json was read (or found missing), so defaults never act before the user's values.
+    property bool ready: false
+
+    FileView {
+        id: file
+        path: root.dir + "/shell.json"
+        blockLoading: true
+        watchChanges: true
+        onFileChanged: reload()
+        onAdapterUpdated: writeAdapter()
+        onLoaded: root.ready = true
+        onLoadFailed: err => {
+            root.ready = true;
+            if (err === FileViewError.FileNotFound) {
+                mkdir.running = true;
+            }
+        }
+
+        JsonAdapter {
+            id: adapter
+            // Look
+            property string theme: "Nebula"
+            property string fontFamily: "Inter"
+            property string monoFamily: "JetBrains Mono"
+            property real uiScale: 1.0
+            property real opacity: 0.86        // panel translucency, 0.5–1
+            property bool reduceMotion: false
+            property bool wallpaperEnabled: true
+            property string wallpaper: ""      // image path; empty draws the theme's gradient
+            // Bar
+            property string barPosition: "top" // top | bottom
+            property bool barFloating: true
+            property bool clock24: true
+            property bool showSeconds: false
+            property bool showWindowTitle: true
+            property real dailyGoalHours: 6
+            // Session
+            property int lockAfterMin: 10      // 0 disables idle lock
+            property int suspendAfterMin: 0    // 0 disables idle suspend
+            property bool lockBeforeSuspend: true
+            property string pamConfig: "login"
+            property string drawerSide: "right"
+            property bool polkitAgent: true
+            property bool notificationServer: true
+            property bool dnd: false
+            // Displays
+            property bool restoreWindows: true
+            property bool restoreOutputs: true
+            // Reminders (see lib/reminders.mjs)
+            property int breakAfterMin: 90
+            property int breakRepeatMin: 20
+            property int awayResetMin: 5
+            property int unassignedAfterMin: 45
+            property var timedReminders: []
+        }
+    }
+
+    Process {
+        id: mkdir
+        command: ["mkdir", "-p", root.dir]
+        onExited: file.writeAdapter()
+    }
+}

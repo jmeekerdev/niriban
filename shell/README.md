@@ -1,0 +1,130 @@
+# niriban shell
+
+A [Quickshell](https://quickshell.org) desktop shell for Niri, built around niriban's
+live work tracking. It replaces a general-purpose shell such as Noctalia:
+
+- **Bar** on every monitor. It shows:
+  - that monitor's workspaces and its active window;
+  - niriban's current context, task and a running timer, with a thin line showing
+    progress toward your daily goal;
+  - the tray, network, sound, battery, notifications, clock and power.
+- **Sidebar** (click the niriban pill):
+  - **Today**: what's being credited now, a goal ring, the day as a coloured
+    strip, where the time went, tasks, recent work and time by user.
+  - **System**: Wi-Fi, Ethernet, do not disturb, stay awake, theme, lock, sliders,
+    media, power profile, notification history and a calendar.
+- **Reminders**: a break nudge after long stretches, a nudge when you've worked
+  a while with no task, and timed reminders (e.g. standup at 09:45 on weekdays).
+- **Lock screen** (ext-session-lock + PAM) on every monitor. Idle lock, and lock
+  before suspend.
+- **Power menu**: lock, suspend, log out, reboot, power off, restart shell.
+  Destructive actions need a second press.
+- **Launcher** with fuzzy search over apps and shell actions.
+- **Notification server** with toasts and history.
+- **Polkit agent**, plus volume and brightness OSD.
+- **Dock memory**: when a set of monitors returns, the shell restores monitor
+  positions and puts workspaces and windows back where they were. See below.
+- **Eight themes**: Nebula, Ember, Glacier, Verdant, Sakura and Graphite (dark),
+  Paper and Daylight (light). Tests check their contrast against WCAG.
+
+## Run it
+
+With the flake's home-manager module:
+
+```nix
+services.niriban = {
+  enable = true;
+  shell.enable = true;   # adds the niriban-shell systemd user service and fonts (Inter, JetBrains Mono)
+};
+```
+
+Turn off whatever it replaces, because two of each will fight: Noctalia (or another
+bar), mako/dunst (notifications), other polkit agents, and any swaylock or hyprlock
+idle setup. The shell locks on idle itself (Settings → Session).
+
+Without home-manager: `nix run github:jmeekerdev/niriban#niriban-shell`, or from a
+clone, `qs -p shell`. It needs `niri`, `gdbus` (glib) and, for brightness,
+`brightnessctl` on `PATH`.
+
+## Niri key bindings
+
+Everything is reachable through `niriban-shell ipc call shell <function>`:
+
+```kdl
+binds {
+    Mod+Space        { spawn "niriban-shell" "ipc" "call" "shell" "launcher"; }
+    Mod+T            { spawn "niriban-shell" "ipc" "call" "shell" "today"; }
+    Mod+N            { spawn "niriban-shell" "ipc" "call" "shell" "system"; }
+    Mod+Escape       { spawn "niriban-shell" "ipc" "call" "shell" "power"; }
+    Mod+L            { spawn "niriban-shell" "ipc" "call" "shell" "lock"; }
+    Mod+Comma        { spawn "niriban-shell" "ipc" "call" "shell" "settings"; }
+    XF86AudioRaiseVolume  allow-when-locked=true { spawn "niriban-shell" "ipc" "call" "shell" "volumeUp"; }
+    XF86AudioLowerVolume  allow-when-locked=true { spawn "niriban-shell" "ipc" "call" "shell" "volumeDown"; }
+    XF86AudioMute         allow-when-locked=true { spawn "niriban-shell" "ipc" "call" "shell" "mute"; }
+    XF86AudioMicMute      allow-when-locked=true { spawn "niriban-shell" "ipc" "call" "shell" "micMute"; }
+    XF86MonBrightnessUp   allow-when-locked=true { spawn "niriban-shell" "ipc" "call" "shell" "brightnessUp"; }
+    XF86MonBrightnessDown allow-when-locked=true { spawn "niriban-shell" "ipc" "call" "shell" "brightnessDown"; }
+}
+```
+
+Other functions: `drawer`, `dnd`, `reload`, `closeAll`, `theme <Name>`,
+`notify <summary> <body>`. `niriban-shell ipc show` lists them all.
+
+`loginctl lock-session` also locks, and the shell locks before the system sleeps.
+
+## Settings
+
+Open them from the gear in the sidebar, by right-clicking the launcher orb, or with
+`ipc call shell settings`. They are saved to `~/.config/niriban/shell.json`,
+which you can also edit by hand; the shell reloads it as it changes. The keys are
+listed in `services/Settings.qml`. Timed reminders look like this:
+
+```json
+"timedReminders": [{ "at": "09:45", "text": "Standup", "days": [1, 2, 3, 4, 5], "action": "today" }]
+```
+
+`days` uses 0 for Sunday; leave it out for every day.
+
+## Dock memory
+
+The shell remembers, for each set of monitors (identified by make, model and
+serial, so a dock that renumbers its ports still counts as the same set):
+
+- each window's workspace;
+- each workspace's monitor and order;
+- which workspace was active on each monitor;
+- each monitor's position, scale and rotation.
+
+When monitors **appear** and the set matches one it has seen, it waits for niri to
+finish its own shuffling, then moves back whatever niri didn't restore. Unplugging
+never triggers a restore: niri gathers everything onto the remaining screen as usual.
+Windows opened since the set was last seen are left alone. Reloading niri's config
+forgets the remembered monitor positions, so the config wins. Memory is kept in
+`~/.local/state/quickshell/…/placement.json`. Settings → Session and displays can
+turn either part off or forget everything.
+
+## Development
+
+```sh
+node --test tests/*.test.mjs        # logic: niri reducer, dock planner, reminders, themes, …
+dev/headless.sh start               # headless sway with 2 monitors, fake niri and niriban
+dev/headless.sh qs ipc call shell today
+dev/headless.sh shot today          # screenshots to $OUT (default /tmp/niriban-shell-headless/shots)
+dev/dock-test.sh                    # undock, move a window, redock on a new port: checks the restore
+dev/headless.sh stop
+```
+
+`nix develop` provides sway, grim, quickshell and node.
+
+Code is kept testable by putting logic in `lib/*.mjs`, plain JavaScript modules that
+both Node and QML import. Qt's JavaScript engine lacks object spread, `??=`,
+`Object.fromEntries` and a few other newer features; `tests/engine.test.mjs` fails if
+`lib/` uses them. QML files hold layout and bindings only.
+
+| Directory | Contents |
+|---|---|
+| `services/` | singletons: Niri IPC, niriban state, network, audio, notifications, session, reminders, dock memory, theme, settings |
+| `modules/` | bar, sidebar, lock screen, overlays (launcher, power menu, settings, OSD), notification toasts, wallpaper, polkit |
+| `components/` | shared widgets: glass surfaces, icons, sliders, toggles, rings, cards |
+| `lib/` | pure logic with tests in `tests/` |
+| `dev/` | headless runner and fakes |

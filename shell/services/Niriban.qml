@@ -1,0 +1,92 @@
+pragma Singleton
+import Quickshell
+import Quickshell.Io
+import QtQuick
+
+// niriban's live state stream (state.sock) plus on-demand timeline segments from the CLI.
+Singleton {
+    id: root
+
+    readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") ?? "/tmp"
+    readonly property string socketPath: runtimeDir + "/niriban/state.sock"
+    readonly property string bin: Quickshell.env("NIRIBAN_BIN") || "niriban"
+
+    property bool connected: stream.connected
+    property var state: null
+    property double receivedAt: 0
+
+    readonly property var current: state?.current ?? null
+    readonly property var today: state?.today ?? ({ tracked_sec: 0, meeting_sec: 0, contexts: [], tasks: [] })
+    readonly property bool away: connected && state !== null && current === null
+
+    // Seconds ticking locally between stream messages, so timers move every second.
+    property double now: Date.now()
+    readonly property real drift: current ? Math.max(0, (now - receivedAt) / 1000) : 0
+    readonly property int currentSec: current ? current.sec + drift : 0
+    readonly property int trackedSec: today.tracked_sec + drift
+
+    property var segments: []
+    property bool loadingSegments: false
+
+    Timer {
+        interval: 1000
+        running: root.current !== null
+        repeat: true
+        onTriggered: root.now = Date.now()
+    }
+
+    Socket {
+        id: stream
+        path: root.socketPath
+        connected: true
+        onConnectionStateChanged: {
+            if (!connected) {
+                retry.start();
+            }
+        }
+        onError: retry.start()
+        parser: SplitParser {
+            onRead: line => {
+                try {
+                    root.state = JSON.parse(line);
+                    root.receivedAt = Date.now();
+                    root.now = root.receivedAt;
+                } catch (e) {
+                    console.warn("niriban: bad state line");
+                }
+            }
+        }
+    }
+
+    Timer {
+        id: retry
+        interval: 3000
+        onTriggered: stream.connected = true
+    }
+
+    function loadSegments() {
+        if (timeline.running) return;
+        loadingSegments = true;
+        timeline.running = true;
+    }
+
+    Process {
+        id: timeline
+        command: [root.bin, "timeline", "-json"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root.segments = JSON.parse(text);
+                } catch (e) {
+                    root.segments = [];
+                }
+                root.loadingSegments = false;
+            }
+        }
+        onExited: code => {
+            if (code !== 0) root.loadingSegments = false;
+        }
+    }
+
+    function openToday() { Ui.toggleDrawer("today"); }
+}

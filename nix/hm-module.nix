@@ -26,10 +26,33 @@ in {
       default = { };
       description = "Contents of ~/.config/niriban/config.toml.";
     };
+    shell = {
+      enable = lib.mkEnableOption "the niriban Quickshell desktop shell (bar, sidebar, lock screen, notifications)";
+      package = lib.mkOption {
+        type = lib.types.package;
+        default = self.packages.${pkgs.stdenv.hostPlatform.system}.niriban-shell;
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
-    home.packages = [ cfg.package ];
+    home.packages = [ cfg.package ] ++ lib.optionals cfg.shell.enable ([ cfg.shell.package ] ++ cfg.shell.package.fonts);
+    fonts.fontconfig.enable = lib.mkIf cfg.shell.enable true;
+
+    # Preferences live in ~/.config/niriban/shell.json, which the shell writes itself.
+    systemd.user.services.niriban-shell = lib.mkIf cfg.shell.enable {
+      Unit = {
+        Description = "niriban desktop shell";
+        PartOf = [ "graphical-session.target" ];
+        After = [ "graphical-session.target" ];
+      };
+      Service = {
+        ExecStart = lib.getExe cfg.shell.package;
+        Restart = "on-failure";
+        RestartSec = 2;
+      };
+      Install.WantedBy = [ "graphical-session.target" ];
+    };
 
     xdg.configFile."niriban/config.toml" = lib.mkIf (cfg.settings != { }) {
       source = (pkgs.formats.toml { }).generate "niriban-config.toml" cfg.settings;

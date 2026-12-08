@@ -11,11 +11,19 @@
     {
       packages = forAll (pkgs: rec {
         niriban = pkgs.callPackage ./nix/package.nix { version = self.shortRev or "dirty"; };
+        niriban-shell = pkgs.callPackage ./nix/shell-package.nix { inherit niriban; };
         default = niriban;
       });
 
       checks = forAll (pkgs: {
         package = self.packages.${pkgs.system}.niriban;
+        shell = self.packages.${pkgs.system}.niriban-shell;
+        shell-tests = pkgs.runCommand "niriban-shell-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
+          cp -r ${./shell} shell && cd shell
+          node --test tests/*.test.mjs
+          for f in dev/*.mjs; do node --check "$f"; done
+          touch $out
+        '';
         extension = pkgs.runCommand "niriban-extension-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
           cp -r ${./extension} ext && cd ext
           node --test lib.test.mjs media.test.mjs
@@ -26,7 +34,8 @@
 
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {
-          packages = with pkgs; [ go gopls gotools sqlite wayland-utils swayidle fuzzel mako libnotify nodejs chromium zsh fish ];
+          packages = with pkgs; [ go gopls gotools sqlite wayland-utils swayidle fuzzel mako libnotify nodejs chromium zsh fish
+            quickshell sway grim dbus ];
           env.CGO_ENABLED = "0";
         };
       });
