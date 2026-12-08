@@ -11,7 +11,7 @@ collector, native Wayland input-idle detection, browser extension, shell hooks
 ```sh
 nix develop            # go, gopls, wayland-info, swayidle (fallback testing), fuzzel, mako, node, chromium, zsh, fish
 go test -race ./...
-node --test extension/lib.test.mjs
+node --test extension/*.test.mjs
 nix build              # static binary in result/bin/niriban
 nix flake check        # Go tests + extension tests
 ```

@@ -6,7 +6,7 @@ niriban has three parts:
 |---|---|---|
 | `niriban daemon` | you, as a systemd user service | records events into `~/.local/share/niriban/niriban.db` |
 | shell + Claude Code hooks | you, and optionally a sandboxed agent user | send command and session events with `niriban emit` |
-| browser extension | your browser | sends active-tab, focus, audio and interaction metadata |
+| browser extension | your browser | sends active-tab, focus, audio, mic/camera-in-use and interaction metadata |
 
 Requirements: Linux, the [Niri](https://github.com/YaLTeR/niri) compositor
 (developed against 26.04), and a Chromium-based browser for the extension.
@@ -208,6 +208,11 @@ remembers the extension by that path.
 
 The extension sends only origin + path, never query strings, fragments or
 page contents. Incognito tabs are never reported.
+
+On meeting sites (Teams, Google Meet, Zoom's web client) it also reports
+whether the tab currently holds a microphone or camera, as a plain yes/no,
+which marks a call even when nobody else is talking. Reload any meeting tab
+that was already open when you installed or updated the extension.
 
 ---
 

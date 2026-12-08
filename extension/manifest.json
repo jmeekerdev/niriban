@@ -2,11 +2,23 @@
   "manifest_version": 3,
   "name": "niriban",
   "version": "0.1.0",
-  "description": "Reports active tab, focus, audio and interaction metadata to the local niriban daemon.",
+  "description": "Reports active tab, focus, audio, mic/camera-in-use and interaction metadata to the local niriban daemon.",
   "permissions": ["tabs", "storage"],
   "host_permissions": ["http://127.0.0.1/*", "<all_urls>"],
   "background": { "service_worker": "background.js", "type": "module" },
-  "content_scripts": [{ "matches": ["<all_urls>"], "js": ["content.js"], "run_at": "document_start" }],
+  "content_scripts": [
+    { "matches": ["<all_urls>"], "js": ["content.js"], "run_at": "document_start" },
+    {
+      "matches": ["https://teams.microsoft.com/*", "https://teams.cloud.microsoft/*", "https://teams.live.com/*",
+        "https://meet.google.com/*", "https://*.zoom.us/*"],
+      "js": ["media.js"], "world": "MAIN", "all_frames": true, "run_at": "document_start"
+    },
+    {
+      "matches": ["https://teams.microsoft.com/*", "https://teams.cloud.microsoft/*", "https://teams.live.com/*",
+        "https://meet.google.com/*", "https://*.zoom.us/*"],
+      "js": ["relay.js"], "all_frames": true, "run_at": "document_start"
+    }
+  ],
   "options_page": "options.html",
   "incognito": "not_allowed"
 }

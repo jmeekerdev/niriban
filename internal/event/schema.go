@@ -49,6 +49,7 @@ var schemas = map[string]map[string]fields{
 		"focus":       {"window_id": tInt},
 		"interaction": {"window_id": tInt, "tab_id": tInt},
 		"snapshot":    {"focused_window_id": tInt},
+		"media":       {"window_id": tInt, "tab_id": tInt, "capturing": tBool},
 	},
 	"sync": {
 		"job_result": {"job_id": tString, "status": tString, "error": tString, "url": tString},

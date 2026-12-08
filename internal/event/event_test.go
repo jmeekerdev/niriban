@@ -39,6 +39,17 @@ func TestValidateAcceptsKnownFieldsAndNormalisesInts(t *testing.T) {
 	}
 }
 
+func TestValidateBrowserMedia(t *testing.T) {
+	e := FromWire(decode(t, `{"source":"browser","kind":"media","data":{"window_id":1,"tab_id":7,"capturing":true}}`), 0, time.Now())
+	if err := Validate(&e); err != nil {
+		t.Fatal(err)
+	}
+	bad := FromWire(decode(t, `{"source":"browser","kind":"media","data":{"capturing":"yes"}}`), 0, time.Now())
+	if err := Validate(&bad); err == nil {
+		t.Fatal("expected rejection of non-bool capturing")
+	}
+}
+
 func TestValidateRejects(t *testing.T) {
 	cases := map[string]string{
 		"unknown source": `{"source":"niri","kind":"focus"}`,

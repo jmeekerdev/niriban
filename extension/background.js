@@ -1,4 +1,4 @@
-import { DEFAULTS, FLUSH_MS, MAX_QUEUE, tabEvent, simpleEvent, enqueue, allowInteraction } from "./lib.js";
+import { DEFAULTS, FLUSH_MS, MAX_QUEUE, tabEvent, simpleEvent, enqueue, allowInteraction, setCapture, dropTab } from "./lib.js";
 
 let settings = { ...DEFAULTS };
 let queue = [];
@@ -55,13 +55,38 @@ chrome.windows.onFocusChanged.addListener((windowId) => push(simpleEvent("focus"
 
 chrome.runtime.onMessage.addListener((msg, sender) => {
   const tab = sender.tab;
-  if (msg?.t !== "interaction" || !tab || tab.incognito) return;
-  if (allowInteraction(lastInteraction, tab.id, Date.now())) {
+  if (!tab || tab.incognito) return;
+  if (msg?.t === "media") {
+    withCapture((state) => {
+      const on = setCapture(state, tab.id, sender.frameId, msg.capturing === true);
+      if (on !== null) push(mediaEvent(tab.windowId, tab.id, on));
+    });
+  } else if (msg?.t === "interaction" && allowInteraction(lastInteraction, tab.id, Date.now())) {
     push(simpleEvent("interaction", { window_id: tab.windowId, tab_id: tab.id }));
   }
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => lastInteraction.delete(tabId));
+chrome.tabs.onRemoved.addListener((tabId, { windowId }) => {
+  lastInteraction.delete(tabId);
+  withCapture((state) => {
+    if (dropTab(state, tabId)) push(mediaEvent(windowId, tabId, false));
+  });
+});
+
+const mediaEvent = (windowId, tabId, capturing) => simpleEvent("media", { window_id: windowId, tab_id: tabId, capturing });
+
+// Capture state lives in session storage so it survives service-worker restarts; updates are serialised.
+let captureLock = Promise.resolve();
+function withCapture(fn) {
+  captureLock = captureLock
+    .then(async () => {
+      const { capture = {} } = await chrome.storage.session.get("capture");
+      await fn(capture);
+      await chrome.storage.session.set({ capture });
+    })
+    .catch(() => {});
+  return captureLock;
+}
 
 // Snapshot on every service-worker start so the daemon can rebuild browser state.
 async function snapshot() {
@@ -70,5 +95,12 @@ async function snapshot() {
   push(simpleEvent("snapshot", { focused_window_id: focused?.focused ? focused.id : -1 }));
   for (const tab of await chrome.tabs.query({ active: true })) push(tabEvent("tab", tab, settings.ignore));
   for (const tab of await chrome.tabs.query({ audible: true })) push(tabEvent("audible", tab, settings.ignore));
+  await withCapture(async (state) => {
+    for (const id of Object.keys(state)) {
+      const tab = await chrome.tabs.get(Number(id)).catch(() => null);
+      if (tab) push(mediaEvent(tab.windowId, tab.id, true));
+      else delete state[id];
+    }
+  });
 }
 snapshot();

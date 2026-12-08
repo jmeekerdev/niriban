@@ -18,8 +18,8 @@
         package = self.packages.${pkgs.system}.niriban;
         extension = pkgs.runCommand "niriban-extension-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
           cp -r ${./extension} ext && cd ext
-          node --test lib.test.mjs
-          for f in background.js content.js options.js; do node --check "$f"; done
+          node --test lib.test.mjs media.test.mjs
+          for f in background.js content.js options.js media.js relay.js; do node --check "$f"; done
           touch $out
         '';
       });

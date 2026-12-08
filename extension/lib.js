@@ -70,3 +70,21 @@ export function allowInteraction(last, tabId, now) {
   last.set(tabId, now);
   return true;
 }
+
+// Records one frame's capture state in {tabId: [frameIds]}; returns the tab's new state when it flips, else null.
+export function setCapture(state, tabId, frameId, on) {
+  const frames = new Set(state[tabId] ?? []);
+  const was = frames.size > 0;
+  if (on) frames.add(frameId);
+  else frames.delete(frameId);
+  if (frames.size) state[tabId] = [...frames];
+  else delete state[tabId];
+  return frames.size > 0 === was ? null : !was;
+}
+
+// Forgets a tab; returns true if it was capturing.
+export function dropTab(state, tabId) {
+  const was = tabId in state;
+  delete state[tabId];
+  return was;
+}

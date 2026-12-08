@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stripURL, isIgnored, parseIgnore, tabEvent, enqueue, allowInteraction, MAX_QUEUE } from "./lib.js";
+import { stripURL, isIgnored, parseIgnore, tabEvent, enqueue, allowInteraction, setCapture, dropTab, MAX_QUEUE } from "./lib.js";
 
 test("stripURL drops credentials, query and fragment", () => {
   assert.equal(stripURL(`https://${["user", "placeholder"].join(":")}@app.example.com/client/T1?x=1#y`), "https://app.example.com/client/T1");
@@ -34,4 +34,17 @@ test("queue is bounded and interaction is throttled per tab", () => {
   assert.ok(!allowInteraction(last, 1, 19999));
   assert.ok(allowInteraction(last, 2, 19999));
   assert.ok(allowInteraction(last, 1, 20000));
+});
+
+test("capture state flips per tab across frames", () => {
+  const state = {};
+  assert.equal(setCapture(state, 4, 0, true), true);
+  assert.equal(setCapture(state, 4, 9, true), null);
+  assert.equal(setCapture(state, 4, 0, false), null);
+  assert.equal(setCapture(state, 4, 9, false), false);
+  assert.equal(setCapture(state, 4, 9, false), null);
+  assert.deepEqual(state, {});
+  setCapture(state, 5, 0, true);
+  assert.ok(dropTab(state, 5));
+  assert.ok(!dropTab(state, 5));
 });
