@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jmeekerdev/niriban/internal/collect/idle"
+	"github.com/jmeekerdev/niriban/internal/collect/logind"
 	"github.com/jmeekerdev/niriban/internal/collect/niri"
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/event"
@@ -28,6 +29,7 @@ type Daemon struct {
 	Self          string // path of the running binary, used for swayidle callbacks
 	NiriSocket    string // empty disables the Niri collector
 	WaylandSocket string // compositor socket for input-idle detection
+	LogindAddress string // D-Bus address for lock/suspend; empty means the system bus
 	DisableHTTP   bool
 }
 
@@ -97,6 +99,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 			Timeout: d.Config.IdleTimeout.Duration, Log: d.Log},
 	}
 	spawn(func() { idleSource.Run(ctx, events) })
+	lw := &logind.Watcher{Address: d.LogindAddress, UID: os.Getuid(), Log: d.Log}
+	spawn(func() { lw.Run(ctx, events) })
 	spawn(func() { d.heartbeat(ctx, events) })
 	spawn(func() { d.retention(ctx, st) })
 

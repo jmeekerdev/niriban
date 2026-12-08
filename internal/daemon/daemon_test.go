@@ -24,7 +24,8 @@ func TestDaemonRecordsEmittedEventsEndToEnd(t *testing.T) {
 	}
 	cfg := config.Default()
 	cfg.IdleSource = "none"
-	d := &Daemon{Paths: paths, Config: cfg, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), DisableHTTP: true}
+	d := &Daemon{Paths: paths, Config: cfg, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), DisableHTTP: true,
+		LogindAddress: "unix:path=" + filepath.Join(t.TempDir(), "no-bus")}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)

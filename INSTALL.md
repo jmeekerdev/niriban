@@ -236,7 +236,7 @@ niriban doctor            # every component; FAIL lines need attention
 niriban events --since 10m
 ```
 
-`doctor` checks the Niri socket, the idle source, the daemon socket, the extension
+`doctor` checks the Niri socket, the idle source, logind (lock and suspend), the daemon socket, the extension
 endpoint and token, the shared socket and the database. It also shows when
 each source (niri, idle, shell, browser, claude) last reported, per user.
 
@@ -280,6 +280,11 @@ Unknown keys are rejected, so `doctor` reports typos.
   toggles) will then hide time away from the keyboard.
 - **`idle: ... not found in PATH`**: the compositor lacks input idle and swayidle
   isn't installed. Install swayidle, or set `idle_source = "none"`.
+- **`logind: lock and suspend will not be recorded`** (warning): the daemon
+  can't reach systemd-logind (or elogind) on the system bus, or you have no
+  graphical session. Away time from suspend is then inferred from gaps instead.
+  Lock events also need a screen locker that reports the lock to logind
+  (`LockedHint`). If yours doesn't, locks show up only as idle time.
 - **`extension endpoint: connection refused`**: the daemon isn't running,
   or another program holds the port. Change `http_addr` and the port in the
   extension options to match.

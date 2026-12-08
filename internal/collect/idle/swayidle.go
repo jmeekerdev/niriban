@@ -20,17 +20,13 @@ type Runner struct {
 	Log     *slog.Logger
 }
 
-// Args returns the full swayidle command line.
+// Args returns the full swayidle command line; lock and sleep come from logind, not swayidle.
 func (r *Runner) Args() []string {
 	secs := int(r.Timeout.Seconds())
 	emit := func(rest string) string { return shellQuote(r.Self) + " emit idle " + rest }
 	return append(append([]string{}, r.Command...),
 		"timeout", fmt.Sprint(secs), emit(fmt.Sprintf("start --since-sec %d", secs)),
 		"resume", emit("end"),
-		"before-sleep", emit("sleep"),
-		"after-resume", emit("wake"),
-		"lock", emit("lock"),
-		"unlock", emit("unlock"),
 	)
 }
 

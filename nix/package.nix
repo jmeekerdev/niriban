@@ -1,4 +1,4 @@
-{ lib, buildGoModule, bash, version ? "dev" }:
+{ lib, buildGoModule, bash, dbus, version ? "dev" }:
 
 buildGoModule {
   pname = "niriban";
@@ -7,11 +7,11 @@ buildGoModule {
     root = ./..;
     fileset = lib.fileset.unions [ ../go.mod ../go.sum ../cmd ../internal ];
   };
-  vendorHash = "sha256-+ctaKMBKcsA8t/v7zegNNqWskkEzCsE1HvbgD429xyQ=";
+  vendorHash = "sha256-5KJHrBEPWdtE3mv6eGtr28acM1yXDj7zYpz/8OKez6s=";
   subPackages = [ "cmd/niriban" ];
   env.CGO_ENABLED = 0;
   ldflags = [ "-s" "-w" "-X main.version=${version}" ];
-  nativeCheckInputs = [ bash ];
+  nativeCheckInputs = [ bash dbus ]; # dbus-daemon hosts a fake logind in tests
   # subPackages would limit tests to cmd/; run the whole suite. Tests needing zsh, fish or script(1) skip themselves.
   checkPhase = ''
     runHook preCheck

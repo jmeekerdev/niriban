@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jmeekerdev/niriban/internal/collect/idle"
+	"github.com/jmeekerdev/niriban/internal/collect/logind"
 	"github.com/jmeekerdev/niriban/internal/collect/niri"
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/store"
@@ -42,6 +43,7 @@ type Env struct {
 	Config        config.Config
 	NiriSocket    string
 	WaylandSocket string
+	LogindAddress string // D-Bus address; empty means the system bus
 	Now           time.Time
 }
 
@@ -53,6 +55,7 @@ func Run(ctx context.Context, env Env) []Result {
 	}
 	checkNiri(ctx, env, add)
 	checkIdle(ctx, env, add)
+	checkLogind(ctx, env, add)
 	checkDaemon(env, add)
 	checkHTTP(ctx, env, add)
 	checkShared(env, add)
@@ -106,6 +109,15 @@ func checkIdle(ctx context.Context, env Env, add adder) {
 		return
 	}
 	add(Warn, "idle", "using swayidle; idle inhibitors (video, keep-awake) will hide away time")
+}
+
+func checkLogind(ctx context.Context, env Env, add adder) {
+	session, locked, err := logind.Status(ctx, env.LogindAddress, os.Getuid())
+	if err != nil {
+		add(Warn, "logind", "lock and suspend will not be recorded: %v", err)
+		return
+	}
+	add(OK, "logind", "session %s (locked: %v); lock events need a locker that reports to logind", session, locked)
 }
 
 func checkDaemon(env Env, add adder) {
