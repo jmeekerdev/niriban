@@ -240,6 +240,9 @@ niriban timeline          # the same as ordered segments; runs shorter than -bri
 
 Labels ending in `?` are low confidence. For example, the browser window's title
 did not match a reported tab, or a meeting was detected only from audio.
+Work in another user's windows or shells, such as the agent user, is labelled with that
+user's name, e.g. `Claude Code: infra (ai)`. When such time exists, `today` adds a "By user"
+section. Times count focused time only; an agent working in the background is not credited.
 
 `doctor` checks the Niri socket, the idle source, logind (lock and suspend), the daemon socket, the extension
 endpoint and token, the shared socket and the database. It also shows when

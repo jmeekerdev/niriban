@@ -13,6 +13,7 @@ import (
 type focus struct {
 	appID, title string
 	window, pid  int64
+	uid          int
 }
 
 type tab struct {
@@ -26,6 +27,7 @@ type proc struct {
 	cwd, repo string
 	task, cmd string
 	running   bool
+	uid       int
 	last      time.Time
 }
 
@@ -50,7 +52,7 @@ func (w *world) apply(e event.Event) {
 	d := e.Data
 	switch e.Source + "." + e.Kind {
 	case "niri.focus":
-		w.focus = &focus{appID: str(d, "app_id"), title: str(d, "title"), window: num(d, "window_id"), pid: num(d, "pid")}
+		w.focus = &focus{appID: str(d, "app_id"), title: str(d, "title"), window: num(d, "window_id"), pid: num(d, "pid"), uid: e.UID}
 	case "niri.unfocus":
 		w.focus = nil
 	case "browser.tab":
@@ -115,7 +117,7 @@ func (w *world) session(id string) *proc {
 }
 
 func (p *proc) update(e event.Event) {
-	p.ancestors, p.cwd, p.repo, p.task, p.last = ints(e.Data, "ancestors"), str(e.Data, "cwd"), str(e.Data, "repo"), str(e.Data, "task"), e.TS
+	p.ancestors, p.cwd, p.repo, p.task, p.uid, p.last = ints(e.Data, "ancestors"), str(e.Data, "cwd"), str(e.Data, "repo"), str(e.Data, "task"), e.UID, e.TS
 }
 
 // where names a process's location: its git repo, else its directory.
@@ -138,6 +140,7 @@ func (w *world) context() Context {
 		return Context{}
 	}
 	subj := subject{AppID: f.appID, Title: f.title}
+	uid := f.uid
 	var c Context
 	switch {
 	case hasPrefix(f.appID, w.opt.browserApps):
@@ -151,7 +154,7 @@ func (w *world) context() Context {
 			}
 		}
 	case hasPrefix(f.appID, w.opt.terminalApps):
-		c = w.terminal(f.pid)
+		c, uid = w.terminal(f)
 	case f.appID == "":
 		c = Context{Label: "App: unknown", Confidence: Low}
 	default:
@@ -165,6 +168,9 @@ func (w *world) context() Context {
 		c.Task = cmpOr(r.Task, c.Task)
 	}
 	c.Task = cmpOr(c.Task, w.opt.jira.find(subj.URL+" "+subj.Title))
+	if c.User = w.opt.otherUser(uid); c.User != "" {
+		c.Label += " (" + c.User + ")"
+	}
 	return c
 }
 
@@ -197,17 +203,18 @@ func (w *world) tabFor(f *focus) (*tab, bool) {
 	return nil, false
 }
 
-// terminal labels a terminal window from the newest shell or Claude session running inside it.
-func (w *world) terminal(pid int64) Context {
-	sh, cl := newestIn(w.shells, pid), newestIn(w.claude, pid)
+// terminal labels a terminal window from the newest shell or Claude session running inside it,
+// returning the UID that work runs as (the window's own when no shell is linked).
+func (w *world) terminal(f *focus) (Context, int) {
+	sh, cl := newestIn(w.shells, f.pid), newestIn(w.claude, f.pid)
 	if cl != nil && !cl.running {
 		cl = nil
 	}
 	if sh == nil && cl == nil {
-		return Context{Label: "Terminal", Confidence: Low}
+		return Context{Label: "Terminal", Confidence: Low}, f.uid
 	}
 	if cl != nil && (sh == nil || !sh.last.After(cl.last)) {
-		return Context{Label: "Claude Code: " + cl.where(), Task: cl.task, Confidence: High}
+		return Context{Label: "Claude Code: " + cl.where(), Task: cl.task, Confidence: High}, cl.uid
 	}
 	c := Context{Label: "Terminal: " + sh.where(), Task: sh.task, Confidence: High}
 	if sh.running {
@@ -218,7 +225,7 @@ func (w *world) terminal(pid int64) Context {
 			c.Label = "Claude Code: " + sh.where()
 		}
 	}
-	return c
+	return c, sh.uid
 }
 
 func newestIn[K comparable](procs map[K]*proc, pid int64) *proc {

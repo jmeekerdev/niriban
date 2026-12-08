@@ -23,7 +23,11 @@ type Summary struct {
 	Tracked, Meetings time.Duration
 	First, Last       time.Time
 	Contexts, Tasks   []Total
+	Users             []Total // focused time per user; empty unless another user's windows appear
 }
+
+// You names the reporting user in the users section.
+const You = "you"
 
 // Unassigned names time with no task.
 const Unassigned = "Unassigned"
@@ -35,7 +39,8 @@ func Summarize(segs []attrib.Segment, minReport time.Duration) Summary {
 		return s
 	}
 	s.First, s.Last = segs[0].Start, segs[len(segs)-1].End
-	var contexts, tasks []Total
+	var contexts, tasks, users []Total
+	others := false
 	for _, g := range segs {
 		s.Tracked += g.Duration()
 		if g.Meeting {
@@ -43,6 +48,11 @@ func Summarize(segs []attrib.Segment, minReport time.Duration) Summary {
 		}
 		contexts = add(contexts, g.Label, g.Duration())
 		tasks = add(tasks, cmp.Or(g.Task, Unassigned), g.Duration())
+		users = add(users, cmp.Or(g.User, You), g.Duration())
+		others = others || g.User != ""
+	}
+	if others {
+		s.Users = byDuration(users)
 	}
 	small, n := time.Duration(0), 0
 	for _, c := range byDuration(contexts) {
@@ -90,7 +100,10 @@ func WriteToday(w io.Writer, s Summary, day time.Time) {
 	for _, sec := range []struct {
 		title string
 		rows  []Total
-	}{{"Contexts", s.Contexts}, {"Tasks", s.Tasks}} {
+	}{{"Contexts", s.Contexts}, {"Tasks", s.Tasks}, {"By user", s.Users}} {
+		if len(sec.rows) == 0 {
+			continue
+		}
 		fmt.Fprintf(w, "\n%s\n", sec.title)
 		for _, t := range sec.rows {
 			fmt.Fprintf(w, "  %5s  %s\n", dur(t.D), t.Name)

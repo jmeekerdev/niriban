@@ -77,3 +77,18 @@ func TestBriefNamesTopThreeByTime(t *testing.T) {
 		t.Errorf("got %q, want %q", b.String(), want)
 	}
 }
+
+func TestTodayShowsUsersOnlyWhenOthersAppear(t *testing.T) {
+	ai := seg(0, 45, "Claude Code: infra (ai)", "")
+	ai.User = "ai"
+	var b bytes.Buffer
+	WriteToday(&b, Summarize([]attrib.Segment{ai, seg(45, 60, "Terminal: niriban", "")}, 10*time.Minute), t0)
+	if !strings.Contains(b.String(), "\nBy user\n    45m  ai\n    15m  you\n") {
+		t.Errorf("missing users section:\n%s", b.String())
+	}
+	b.Reset()
+	WriteToday(&b, Summarize(segs, 10*time.Minute), t0)
+	if strings.Contains(b.String(), "By user") {
+		t.Errorf("users section without other users:\n%s", b.String())
+	}
+}

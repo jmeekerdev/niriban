@@ -2,9 +2,12 @@
 package attrib
 
 import (
+	"os"
+	"os/user"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/jmeekerdev/niriban/internal/config"
@@ -29,6 +32,7 @@ func (c Confidence) String() string {
 // Context is what a moment looks like in human terms, with an optional task (e.g. a Jira key).
 type Context struct {
 	Label, Task string
+	User        string // set when the window or shell belongs to another user, e.g. the AI user
 	Meeting     bool
 	Ignore      bool
 	Confidence  Confidence
@@ -51,7 +55,10 @@ const (
 
 // Options holds the compiled attribution settings.
 type Options struct {
-	DeadGap                   time.Duration
+	DeadGap  time.Duration
+	Owner    int              // the reporting user's UID; others are marked
+	UserName func(int) string // UID → login name
+
 	meetingURLs               []*regexp.Regexp
 	browserApps, terminalApps []string
 	rules                     rules
@@ -60,7 +67,7 @@ type Options struct {
 
 // NewOptions compiles the attribution settings from the config.
 func NewOptions(cfg config.Config) (*Options, error) {
-	o := &Options{DeadGap: cfg.DeadGap.Duration, browserApps: cfg.BrowserApps, terminalApps: cfg.TerminalApps,
+	o := &Options{DeadGap: cfg.DeadGap.Duration, Owner: os.Getuid(), UserName: lookupUser, browserApps: cfg.BrowserApps, terminalApps: cfg.TerminalApps,
 		jira: newJira(cfg.JiraProjects)}
 	for _, p := range cfg.MeetingURLs {
 		re, err := regexp.Compile(p)
@@ -72,6 +79,22 @@ func NewOptions(cfg config.Config) (*Options, error) {
 	var err error
 	o.rules, err = compileRules(cfg.Rules)
 	return o, err
+}
+
+// otherUser names uid when it is a known user other than the owner, else "".
+func (o *Options) otherUser(uid int) string {
+	if uid < 0 || uid == o.Owner {
+		return ""
+	}
+	return cmpOr(o.UserName(uid), "uid "+strconv.Itoa(uid))
+}
+
+func lookupUser(uid int) string {
+	u, err := user.LookupId(strconv.Itoa(uid))
+	if err != nil {
+		return ""
+	}
+	return u.Username
 }
 
 func (o *Options) meetingURL(u string) bool {
@@ -206,5 +229,5 @@ func classify(t time.Time, steps []step, hard, soft spanSet, meets []meeting) Co
 }
 
 func sameContext(a, b Context) bool {
-	return a.Label == b.Label && a.Task == b.Task && a.Meeting == b.Meeting
+	return a.Label == b.Label && a.Task == b.Task && a.Meeting == b.Meeting && a.User == b.User
 }

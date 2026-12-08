@@ -65,6 +65,8 @@ func opts(t *testing.T, mod func(*config.Config)) *Options {
 	if err != nil {
 		t.Fatal(err)
 	}
+	o.Owner = 0 // test events default to UID 0
+	o.UserName = func(uid int) string { return map[int]string{1001: "ai"}[uid] }
 	return o
 }
 
@@ -225,4 +227,31 @@ func TestMeetingChimesAreNotAMeeting(t *testing.T) {
 		tabEv("14:03:03", "audible", 9, teams, title, false),
 	)
 	check(t, Build(evs, at("14:00:00"), at("14:10:00"), opts(t, nil)), "14:00:00-14:10:00 Terminal ?")
+}
+
+func TestOtherUsersAreMarked(t *testing.T) {
+	asAI := func(e event.Event) event.Event { e.UID = 1001; return e }
+	aiShell := func(hms, kind, cmd string, ancestors []any) event.Event {
+		e := asAI(ev(hms, "shell", kind, kv{"shell_pid": 700, "cwd": "/home/ai", "cmd": cmd, "ancestors": ancestors}))
+		return e
+	}
+	evs := log("15:00:00", "15:20:00",
+		asAI(ev("15:00:00", "niri", "focus", kv{"app_id": "kitty", "title": "kitty", "pid": 600})),
+		aiShell("15:02:00", "start", "claude", []any{700.0, 600.0}),
+		// my own terminal, with a shell switched to the AI user inside it
+		ev("15:10:00", "niri", "focus", kv{"app_id": "kitty", "title": "kitty", "pid": 100}),
+		aiShell("15:12:00", "end", "", []any{700.0, 650.0, 100.0}),
+		ev("15:15:00", "niri", "focus", kv{"app_id": "kitty", "title": "kitty", "pid": 800}),
+	)
+	got := Build(evs, at("15:00:00"), at("15:20:00"), opts(t, nil))
+	check(t, got,
+		"15:00:00-15:02:00 Terminal (ai) ?",
+		"15:02:00-15:10:00 Claude Code: ~ (ai)",
+		"15:10:00-15:12:00 Terminal ?",
+		"15:12:00-15:15:00 Terminal: ~ (ai)",
+		"15:15:00-15:20:00 Terminal ?",
+	)
+	if got[1].User != "ai" || got[2].User != "" {
+		t.Errorf("User fields: %q %q", got[1].User, got[2].User)
+	}
 }
