@@ -2,8 +2,10 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
+	"net"
 	"path/filepath"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/emit"
 	"github.com/jmeekerdev/niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/live"
 	"github.com/jmeekerdev/niriban/internal/store"
 )
 
@@ -44,6 +47,20 @@ func TestDaemonRecordsEmittedEventsEndToEnd(t *testing.T) {
 		t.Fatalf("daemon never accepted: %v", err)
 	}
 	emit.Send([]string{sock}, event.Wire{Source: "niri", Kind: "focus"}) // must be rejected: not ingestable
+
+	conn, err := net.Dial("unix", paths.StateSocket())
+	if err != nil {
+		t.Fatalf("state socket: %v", err)
+	}
+	conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	var state live.State
+	if err := json.NewDecoder(conn).Decode(&state); err != nil {
+		t.Fatalf("state line: %v", err)
+	}
+	conn.Close()
+	if state.Day != time.Now().Format(time.DateOnly) {
+		t.Fatalf("state day %q", state.Day)
+	}
 
 	time.Sleep(2 * batchDelay)
 	cancel()

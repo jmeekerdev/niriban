@@ -12,12 +12,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jmeekerdev/niriban/internal/attrib"
 	"github.com/jmeekerdev/niriban/internal/collect/idle"
 	"github.com/jmeekerdev/niriban/internal/collect/logind"
 	"github.com/jmeekerdev/niriban/internal/collect/niri"
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/event"
 	"github.com/jmeekerdev/niriban/internal/ingest"
+	"github.com/jmeekerdev/niriban/internal/live"
 	"github.com/jmeekerdev/niriban/internal/store"
 )
 
@@ -33,7 +35,10 @@ type Daemon struct {
 	DisableHTTP   bool
 }
 
-const queueSize = 4096
+const (
+	queueSize = 4096
+	stateTick = 15 * time.Second
+)
 
 // Run serves until ctx ends. It returns an error only if startup fails.
 func (d *Daemon) Run(ctx context.Context) error {
@@ -50,14 +55,24 @@ func (d *Daemon) Run(ctx context.Context) error {
 	events := make(chan event.Event, queueSize)
 	in := ingest.New(redactor, events, d.Log)
 
+	tracker, err := d.loadTracker(st)
+	if err != nil {
+		return err
+	}
+	stateLn, err := ingest.Listen(ingest.SocketSpec{Path: d.Paths.StateSocket(), Mode: 0o600, DirMode: 0o700})
+	if err != nil {
+		return fmt.Errorf("state socket: %w", err)
+	}
 	userLn, err := ingest.Listen(ingest.SocketSpec{Path: d.Paths.UserSocket(), Mode: 0o600, DirMode: 0o700})
 	if err != nil {
+		stateLn.Close()
 		return fmt.Errorf("user socket: %w", err)
 	}
 	sharedLn := d.listenShared()
 	httpSrv, httpLn, err := d.listenHTTP(in)
 	if err != nil {
 		userLn.Close()
+		stateLn.Close()
 		if sharedLn != nil {
 			sharedLn.Close()
 		}
@@ -69,6 +84,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	spawn := func(f func()) { wg.Add(1); go func() { defer wg.Done(); f() }() }
 
+	hub := live.NewHub()
+	spawn(func() { hub.Serve(ctx, stateLn) })
+	spawn(func() { live.Run(ctx, tracker, hub, stateTick) })
 	spawn(func() { in.ServeUnix(ctx, userLn, ingest.UserPolicy) })
 	if sharedLn != nil {
 		spawn(func() { in.ServeUnix(ctx, sharedLn, ingest.SharedPolicy) })
@@ -108,7 +126,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	events <- internalEvent("start", map[string]any{"pid": os.Getpid()})
 
 	writerDone := make(chan struct{})
-	go func() { defer close(writerDone); d.write(st, events) }()
+	go func() { defer close(writerDone); d.write(st, tracker, events) }()
 
 	<-ctx.Done()
 	wg.Wait()
@@ -158,7 +176,7 @@ const (
 )
 
 // write drains the event queue into the store in small batches until the channel closes.
-func (d *Daemon) write(st *store.Store, events <-chan event.Event) {
+func (d *Daemon) write(st *store.Store, tracker *live.Tracker, events <-chan event.Event) {
 	batch := make([]event.Event, 0, batchMax)
 	flush := func() {
 		if len(batch) == 0 {
@@ -166,6 +184,8 @@ func (d *Daemon) write(st *store.Store, events <-chan event.Event) {
 		}
 		if err := st.Insert(context.Background(), batch...); err != nil {
 			d.Log.Error("store insert failed; events lost", "n", len(batch), "err", err)
+		} else {
+			tracker.Add(batch...)
 		}
 		batch = batch[:0]
 	}
@@ -187,6 +207,23 @@ func (d *Daemon) write(st *store.Store, events <-chan event.Event) {
 			timer.Reset(batchDelay)
 		}
 	}
+}
+
+// loadTracker seeds live state with today's stored events, so a restart keeps the day's totals.
+func (d *Daemon) loadTracker(st *store.Store) (*live.Tracker, error) {
+	opt, err := attrib.NewOptions(d.Config)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	from := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Add(-live.Lookback)
+	evs, err := st.Events(context.Background(), from, now.Add(event.MaxSkew))
+	if err != nil {
+		return nil, fmt.Errorf("load today's events: %w", err)
+	}
+	t := live.NewTracker(opt, time.Duration(d.Config.MinReportMinutes)*time.Minute)
+	t.Add(evs...)
+	return t, nil
 }
 
 func (d *Daemon) heartbeat(ctx context.Context, events chan<- event.Event) {

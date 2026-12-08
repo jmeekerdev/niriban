@@ -63,12 +63,14 @@ type Options struct {
 	browserApps, terminalApps []string
 	rules                     rules
 	jira                      jira
+	names                     *memo[int]
 }
 
 // NewOptions compiles the attribution settings from the config.
 func NewOptions(cfg config.Config) (*Options, error) {
 	o := &Options{DeadGap: cfg.DeadGap.Duration, Owner: os.Getuid(), UserName: lookupUser, browserApps: cfg.BrowserApps, terminalApps: cfg.TerminalApps,
 		jira: newJira(cfg.JiraProjects)}
+	o.names = newMemo(64, func(uid int) string { return o.UserName(uid) })
 	for _, p := range cfg.MeetingURLs {
 		re, err := regexp.Compile(p)
 		if err != nil {
@@ -86,7 +88,7 @@ func (o *Options) otherUser(uid int) string {
 	if uid < 0 || uid == o.Owner {
 		return ""
 	}
-	return cmpOr(o.UserName(uid), "uid "+strconv.Itoa(uid))
+	return cmpOr(o.names.get(uid), "uid "+strconv.Itoa(uid))
 }
 
 func lookupUser(uid int) string {

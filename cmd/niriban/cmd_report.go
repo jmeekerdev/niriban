@@ -9,12 +9,10 @@ import (
 
 	"github.com/jmeekerdev/niriban/internal/attrib"
 	"github.com/jmeekerdev/niriban/internal/config"
+	"github.com/jmeekerdev/niriban/internal/live"
 	"github.com/jmeekerdev/niriban/internal/report"
 	"github.com/jmeekerdev/niriban/internal/store"
 )
-
-// lookback is how far before the day events are replayed, so focus and shell state carry over.
-const lookback = 12 * time.Hour
 
 func runToday(args []string) error {
 	fs := flag.NewFlagSet("today", flag.ExitOnError)
@@ -60,7 +58,7 @@ func daySegments(date string) (config.Config, time.Time, []attrib.Segment, error
 		return cfg, from, nil, err
 	}
 	defer st.Close()
-	evs, err := st.Events(context.Background(), from.Add(-lookback), to)
+	evs, err := st.Events(context.Background(), from.Add(-live.Lookback), to)
 	if err != nil {
 		return cfg, from, nil, err
 	}

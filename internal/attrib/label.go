@@ -83,7 +83,10 @@ func meetingName(title string) string {
 func joining(title string) bool { return strings.Contains(title, "| Meeting join |") }
 
 // jira finds issue keys, optionally restricted to known projects.
-type jira struct{ projects []string }
+type jira struct {
+	projects []string
+	cache    *memo[string] // titles repeat on every event, the regex is the hot path
+}
 
 var (
 	jiraKey   = regexp.MustCompile(`\b([A-Z][A-Z0-9]{1,9})-([1-9][0-9]*)\b`)
@@ -91,10 +94,16 @@ var (
 	anyJira   = newJira(nil)
 )
 
-func newJira(projects []string) jira { return jira{projects: projects} }
+func newJira(projects []string) jira {
+	j := jira{projects: projects}
+	j.cache = newMemo(4096, j.scan)
+	return j
+}
 
 // find returns the first issue key in s, or "".
-func (j jira) find(s string) string {
+func (j jira) find(s string) string { return j.cache.get(s) }
+
+func (j jira) scan(s string) string {
 	for _, m := range jiraKey.FindAllStringSubmatch(s, -1) {
 		if len(j.projects) > 0 && slices.Contains(j.projects, m[1]) ||
 			len(j.projects) == 0 && !slices.Contains(jiraNoise, m[1]) {

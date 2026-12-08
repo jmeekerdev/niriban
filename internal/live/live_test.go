@@ -1,0 +1,152 @@
+package live
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"net"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/jmeekerdev/niriban/internal/attrib"
+	"github.com/jmeekerdev/niriban/internal/config"
+	"github.com/jmeekerdev/niriban/internal/event"
+)
+
+var day = time.Date(2026, 12, 7, 0, 0, 0, 0, time.Local)
+
+func at(h, m int) time.Time {
+	return day.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute)
+}
+
+func focus(t time.Time, app, title string) event.Event {
+	return event.Event{TS: t, Source: "niri", Kind: "focus", Data: map[string]any{"app_id": app, "title": title, "pid": 100}}
+}
+
+// beats returns a heartbeat each minute in [from, to).
+func beats(from, to time.Time) []event.Event {
+	var evs []event.Event
+	for t := from; t.Before(to); t = t.Add(time.Minute) {
+		evs = append(evs, event.Event{TS: t, Source: "daemon", Kind: "heartbeat", Data: map[string]any{}})
+	}
+	return evs
+}
+
+func tracker(t *testing.T) *Tracker {
+	opt, err := attrib.NewOptions(config.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	opt.Owner = 0
+	return NewTracker(opt, 5*time.Minute)
+}
+
+func TestStateCurrentAndTotals(t *testing.T) {
+	tr := tracker(t)
+	tr.Add(beats(at(9, 0), at(10, 0))...)
+	tr.Add(focus(at(9, 0), "foot", "zsh"), focus(at(9, 40), "Slack", "general"))
+
+	s := tr.State(at(10, 0))
+	if s.Day != "2026-12-07" {
+		t.Fatalf("day %q", s.Day)
+	}
+	if s.Current == nil || s.Current.Label != "App: Slack" || !s.Current.Since.Equal(at(9, 40)) || s.Current.Sec != 20*60 {
+		t.Fatalf("current %+v", s.Current)
+	}
+	if s.Today.TrackedSec != 3600 {
+		t.Fatalf("tracked %d", s.Today.TrackedSec)
+	}
+	if len(s.Today.Contexts) != 2 || s.Today.Contexts[0] != (Total{"Terminal", 40 * 60}) {
+		t.Fatalf("contexts %+v", s.Today.Contexts)
+	}
+	if len(s.Today.Tasks) != 1 || s.Today.Tasks[0].Name != "Unassigned" {
+		t.Fatalf("tasks %+v", s.Today.Tasks)
+	}
+}
+
+func TestStateAwayHasNoCurrent(t *testing.T) {
+	tr := tracker(t)
+	tr.Add(beats(at(9, 0), at(9, 30))...)
+	tr.Add(focus(at(9, 0), "foot", "zsh"))
+	s := tr.State(at(10, 0)) // last heartbeat 9:29, dead gap since
+	if s.Current != nil {
+		t.Fatalf("current %+v, want away", s.Current)
+	}
+	if s.Today.TrackedSec != 29*60 {
+		t.Fatalf("tracked %d", s.Today.TrackedSec)
+	}
+}
+
+func TestStateKeepsLookbackAndDropsOlder(t *testing.T) {
+	tr := tracker(t)
+	old := day.Add(-20 * time.Hour)
+	tr.Add(focus(old, "Slack", "x"))
+	tr.Add(focus(day.Add(-time.Hour), "foot", "zsh")) // carried over midnight by lookback
+	tr.Add(beats(day.Add(-time.Hour), at(0, 30))...)
+	s := tr.State(at(0, 30))
+	if s.Today.TrackedSec != 30*60 || s.Current == nil || s.Current.Label != "Terminal" {
+		t.Fatalf("state %+v current %+v", s.Today, s.Current)
+	}
+	if tr.Len() != 1+len(beats(day.Add(-time.Hour), at(0, 30))) {
+		t.Fatalf("old event kept: %d events", tr.Len())
+	}
+}
+
+func TestAddOutOfOrder(t *testing.T) {
+	tr := tracker(t)
+	tr.Add(beats(at(9, 0), at(9, 30))...)
+	tr.Add(focus(at(9, 20), "Slack", "x"), focus(at(9, 0), "foot", "zsh"))
+	s := tr.State(at(9, 30))
+	if s.Current == nil || s.Current.Label != "App: Slack" || s.Today.Contexts[0] != (Total{"Terminal", 20 * 60}) {
+		t.Fatalf("state %+v %+v", s.Current, s.Today.Contexts)
+	}
+}
+
+func TestHubSendsLatestThenUpdates(t *testing.T) {
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(t.TempDir(), "s"), Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h := NewHub()
+	h.Publish(State{Day: "first"})
+	go h.Serve(ctx, ln)
+
+	conn, err := net.Dial("unix", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	r := bufio.NewScanner(conn)
+	read := func() State {
+		if !r.Scan() {
+			t.Fatalf("no line: %v", r.Err())
+		}
+		var s State
+		if err := json.Unmarshal(r.Bytes(), &s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if s := read(); s.Day != "first" {
+		t.Fatalf("got %q", s.Day)
+	}
+	h.Publish(State{Day: "first"}) // unchanged: not resent
+	h.Publish(State{Day: "second"})
+	if s := read(); s.Day != "second" {
+		t.Fatalf("got %q", s.Day)
+	}
+}
+
+func TestPublishIgnoresTimestampOnly(t *testing.T) {
+	h := NewHub()
+	if !h.Publish(State{At: at(9, 0), Day: "d"}) {
+		t.Fatal("first publish skipped")
+	}
+	if h.Publish(State{At: at(9, 1), Day: "d"}) {
+		t.Fatal("timestamp-only change was published")
+	}
+}

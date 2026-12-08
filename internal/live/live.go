@@ -1,0 +1,159 @@
+// Package live keeps today's attribution current in the daemon and streams it to front-ends.
+package live
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/jmeekerdev/niriban/internal/attrib"
+	"github.com/jmeekerdev/niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/report"
+)
+
+// Lookback is how far before the day events are replayed, so focus and shell state carry over.
+const Lookback = 12 * time.Hour
+
+// State is one message on the state stream.
+type State struct {
+	At      time.Time `json:"at"`
+	Day     string    `json:"day"`
+	Current *Current  `json:"current"` // nil while away, idle or locked
+	Today   Today     `json:"today"`
+}
+
+// Current is the context being credited right now.
+type Current struct {
+	Label      string    `json:"label"`
+	Task       string    `json:"task,omitempty"`
+	User       string    `json:"user,omitempty"`
+	Meeting    bool      `json:"meeting,omitempty"`
+	Confidence string    `json:"confidence"`
+	Since      time.Time `json:"since"`
+	Sec        int64     `json:"sec"`
+}
+
+// Today is the day's totals so far, as in `niriban today`.
+type Today struct {
+	TrackedSec int64   `json:"tracked_sec"`
+	MeetingSec int64   `json:"meeting_sec"`
+	Contexts   []Total `json:"contexts"`
+	Tasks      []Total `json:"tasks"`
+	Users      []Total `json:"users,omitempty"`
+}
+
+// Total is time credited to one name.
+type Total struct {
+	Name string `json:"name"`
+	Sec  int64  `json:"sec"`
+}
+
+// Tracker holds the events needed to attribute today and recomputes state on demand.
+type Tracker struct {
+	opt       *attrib.Options
+	minReport time.Duration
+	changed   chan struct{}
+
+	mu  sync.Mutex
+	evs []event.Event
+}
+
+func NewTracker(opt *attrib.Options, minReport time.Duration) *Tracker {
+	return &Tracker{opt: opt, minReport: minReport, changed: make(chan struct{}, 1)}
+}
+
+// Add records events in time order, at the store's millisecond precision.
+func (t *Tracker) Add(evs ...event.Event) {
+	t.mu.Lock()
+	for _, e := range evs {
+		e.TS = time.UnixMilli(e.TS.UnixMilli())
+		i := len(t.evs)
+		for i > 0 && t.evs[i-1].TS.After(e.TS) {
+			i--
+		}
+		t.evs = slices.Insert(t.evs, i, e)
+	}
+	t.mu.Unlock()
+	select {
+	case t.changed <- struct{}{}:
+	default:
+	}
+}
+
+// Len reports how many events are held.
+func (t *Tracker) Len() int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.evs)
+}
+
+// State attributes the local day containing now, dropping events too old to matter.
+func (t *Tracker) State(now time.Time) State {
+	from := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	t.mu.Lock()
+	keep := slices.IndexFunc(t.evs, func(e event.Event) bool { return !e.TS.Before(from.Add(-Lookback)) })
+	if keep < 0 {
+		keep = len(t.evs)
+	}
+	t.evs = slices.Delete(t.evs, 0, keep)
+	segs := attrib.Build(t.evs, from, now, t.opt)
+	t.mu.Unlock()
+
+	s := State{At: now, Day: from.Format(time.DateOnly), Today: today(report.Summarize(segs, t.minReport))}
+	if n := len(segs); n > 0 && !segs[n-1].End.Before(now) {
+		s.Current = current(segs[n-1], now)
+	}
+	return s
+}
+
+func current(g attrib.Segment, now time.Time) *Current {
+	conf := "high"
+	if g.Confidence == attrib.Low {
+		conf = "low"
+	}
+	return &Current{Label: g.Label, Task: g.Task, User: g.User, Meeting: g.Meeting, Confidence: conf,
+		Since: g.Start, Sec: secs(now.Sub(g.Start))}
+}
+
+func today(s report.Summary) Today {
+	return Today{TrackedSec: secs(s.Tracked), MeetingSec: secs(s.Meetings),
+		Contexts: totals(s.Contexts), Tasks: totals(s.Tasks), Users: totals(s.Users)}
+}
+
+func totals(ts []report.Total) []Total {
+	out := make([]Total, 0, len(ts))
+	for _, t := range ts {
+		out = append(out, Total{t.Name, secs(t.D)})
+	}
+	return out
+}
+
+func secs(d time.Duration) int64 { return int64(d / time.Second) }
+
+// settle lets a burst of events (a focus change and its title updates) land before recomputing.
+const settle = time.Second
+
+// Run publishes the tracker's state shortly after new events and every tick until ctx ends.
+func Run(ctx context.Context, t *Tracker, h *Hub, tick time.Duration) {
+	publish := func() { h.Publish(t.State(time.Now())) }
+	publish()
+	ticker := time.NewTicker(tick)
+	defer ticker.Stop()
+	var pending <-chan time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.changed:
+			if pending == nil {
+				pending = time.After(settle)
+			}
+		case <-pending:
+			pending = nil
+			publish()
+		case <-ticker.C:
+			publish()
+		}
+	}
+}

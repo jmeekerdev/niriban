@@ -244,6 +244,28 @@ Work in another user's windows or shells, such as the agent user, is labelled wi
 user's name, e.g. `Claude Code: infra (ai)`. When such time exists, `today` adds a "By user"
 section. Times count focused time only; an agent working in the background is not credited.
 
+### Live state
+
+The daemon streams what it is crediting right now as JSON lines on
+`$XDG_RUNTIME_DIR/niriban/state.sock`, for status bars and widgets:
+
+```sh
+niriban state --once      # the current state; without --once, a new line on each change
+```
+
+```json
+{"at":"…","day":"2026-12-07",
+ "current":{"label":"Terminal: niriban","task":"OPS-412","confidence":"high","since":"…","sec":840},
+ "today":{"tracked_sec":13500,"meeting_sec":1800,
+          "contexts":[{"name":"Terminal: niriban","sec":5400}],"tasks":[{"name":"OPS-412","sec":7200}]}}
+```
+
+`current` is `null` while you are away, idle or locked. It also carries `user` for another
+user's window and `meeting: true` during a call. The totals match `niriban today`. A line
+is sent only when something changes: about a second after new events, and every 15 seconds
+while time is being credited.
+Attribution can be revised: an idle period found later removes time that the stream showed earlier.
+
 `doctor` checks the Niri socket, the idle source, logind (lock and suspend), the daemon socket, the extension
 endpoint and token, the shared socket and the database. It also shows when
 each source (niri, idle, shell, browser, claude) last reported, per user.
@@ -304,6 +326,7 @@ Unknown keys are rejected, so `doctor` reports typos.
 | `~/.config/niriban/token` | extension bearer token (0600) |
 | `~/.local/share/niriban/niriban.db` | event database (0600) |
 | `$XDG_RUNTIME_DIR/niriban/ingest.sock` | private ingest socket (0600) |
+| `$XDG_RUNTIME_DIR/niriban/state.sock` | live state stream (0600) |
 | `/var/lib/niriban/ingest.sock` | shared ingest socket for agent users (optional) |
 
 ## Troubleshooting

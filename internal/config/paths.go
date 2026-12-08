@@ -41,5 +41,6 @@ func (p Paths) TokenFile() string    { return filepath.Join(p.ConfigDir, "token"
 func (p Paths) TemplatesDir() string { return filepath.Join(p.ConfigDir, "templates") }
 func (p Paths) DBFile() string       { return filepath.Join(p.DataDir, "niriban.db") }
 func (p Paths) UserSocket() string   { return filepath.Join(p.RuntimeDir, "ingest.sock") }
+func (p Paths) StateSocket() string  { return filepath.Join(p.RuntimeDir, "state.sock") }
 func (p Paths) SharedSocket() string { return filepath.Join(p.SharedDir, "ingest.sock") }
 func (p Paths) OutboxDir() string    { return filepath.Join(p.SharedDir, "outbox") }
