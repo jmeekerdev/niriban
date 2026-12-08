@@ -42,6 +42,49 @@ Turn off whatever it replaces, because two of each will fight: Noctalia (or anot
 bar), mako/dunst (notifications), other polkit agents, and any swaylock or hyprlock
 idle setup. The shell locks on idle itself (Settings → Session).
 
+### NixOS without flakes
+
+In `configuration.nix`, fetch a pinned commit and define the user service yourself:
+
+```nix
+{ pkgs, ... }:
+let
+  rev = "<commit>";   # a commit hash from this repo
+  nirisrc = builtins.fetchTarball {
+    url = "https://github.com/jmeekerdev/niriban/archive/${rev}.tar.gz";
+    # sha256 = "...";  # add after the first build prints it, to pin the download
+  };
+  niriban = pkgs.callPackage "${nirisrc}/nix/package.nix" { version = rev; };
+  niriban-shell = pkgs.callPackage "${nirisrc}/nix/shell-package.nix" { inherit niriban; };
+in {
+  imports = [ "${nirisrc}/nix/nixos-module.nix" ];   # optional: the shared ingest directory
+
+  environment.systemPackages = [ niriban niriban-shell ];
+  fonts.packages = niriban-shell.fonts;              # Inter + JetBrains Mono
+
+  systemd.user.services.niriban-shell = {
+    description = "niriban desktop shell";
+    wantedBy = [ "graphical-session.target" ];
+    partOf = [ "graphical-session.target" ];
+    after = [ "graphical-session.target" ];
+    serviceConfig = {
+      ExecStart = "${niriban-shell}/bin/niriban-shell";
+      Restart = "on-failure";
+      RestartSec = 2;
+    };
+  };
+}
+```
+
+- `systemd.user.services` applies to every user. On a shared machine, add
+  `unitConfig.ConditionUser = "<you>";` so only your session starts it.
+- The shell shows live status only while the niriban daemon runs. Without
+  home-manager it needs a user service of its own; copy the one in `nix/hm-module.nix`.
+- The lock screen authenticates through the `login` PAM service, which NixOS has by default.
+- To update, change `rev`, then clear or update `sha256` and rebuild.
+
+### Other ways
+
 Without home-manager: `nix run github:jmeekerdev/niriban#niriban-shell`, or from a
 clone, `qs -p shell`. It needs `niri`, `gdbus` (glib) and, for brightness,
 `brightnessctl` on `PATH`.
