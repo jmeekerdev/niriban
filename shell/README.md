@@ -52,7 +52,7 @@ let
   tag = "v0.1.0";   # a release tag from this repo
   nirisrc = builtins.fetchTarball {
     url = "https://github.com/jmeekerdev/niriban/archive/${tag}.tar.gz";
-    # sha256 = "...";  # add after the first build prints it, to pin the download
+    sha256 = "...";  # nix-prefetch-url --unpack <the url above>
   };
   niriban = pkgs.callPackage "${nirisrc}/nix/package.nix" { };
   niriban-shell = pkgs.callPackage "${nirisrc}/nix/shell-package.nix" { inherit niriban; };
@@ -81,7 +81,9 @@ in {
 - The shell shows live status only while the niriban daemon runs. Without
   home-manager it needs a user service of its own; copy the one in `nix/hm-module.nix`.
 - The lock screen authenticates through the `login` PAM service, which NixOS has by default.
-- To update, change `tag`, then clear or update `sha256` and rebuild.
+- To update, change `tag`, run `nix-prefetch-url --unpack` on the new URL, paste
+  the hash into `sha256`, and rebuild. Without `sha256` the download is not pinned
+  and Nix may reuse a cached copy for up to an hour.
 
 ### Other ways
 
