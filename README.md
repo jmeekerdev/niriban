@@ -3,13 +3,13 @@
 Local-first work tracker for the Niri compositor.
 
 **Status:** phase 1 (capture): daemon, SQLite event log, Niri focus/window
-collector, swayidle idle detection, browser extension, shell hooks
+collector, native Wayland input-idle detection, browser extension, shell hooks
 (bash/zsh/fish), Claude Code hooks, shared socket for the agent user, `doctor`.
 
 ## Build and test
 
 ```sh
-nix develop            # go, gopls, swayidle, fuzzel, mako, node, chromium, zsh, fish
+nix develop            # go, gopls, wayland-info, swayidle (fallback testing), fuzzel, mako, node, chromium, zsh, fish
 go test -race ./...
 node --test extension/lib.test.mjs
 nix build              # static binary in result/bin/niriban

@@ -29,7 +29,7 @@ in {
   };
 
   config = lib.mkIf cfg.enable {
-    home.packages = [ cfg.package ] ++ lib.optional cfg.daemon pkgs.swayidle;
+    home.packages = [ cfg.package ];
 
     xdg.configFile."niriban/config.toml" = lib.mkIf (cfg.settings != { }) {
       source = (pkgs.formats.toml { }).generate "niriban-config.toml" cfg.settings;
@@ -45,7 +45,6 @@ in {
         ExecStart = "${exe} daemon";
         Restart = "on-failure";
         RestartSec = 5;
-        Environment = [ "PATH=${lib.makeBinPath [ pkgs.swayidle cfg.package ]}" ];
       };
       Install.WantedBy = [ "graphical-session.target" ];
     };

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/jmeekerdev/niriban/internal/collect/idle"
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/daemon"
 )
@@ -38,6 +39,7 @@ func runDaemon(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	d := &daemon.Daemon{Paths: paths, Config: cfg, Log: log, Self: self, NiriSocket: os.Getenv("NIRI_SOCKET")}
+	d := &daemon.Daemon{Paths: paths, Config: cfg, Log: log, Self: self, NiriSocket: os.Getenv("NIRI_SOCKET"),
+		WaylandSocket: idle.SocketPath()}
 	return d.Run(ctx)
 }

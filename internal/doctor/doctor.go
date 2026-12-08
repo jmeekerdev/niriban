@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jmeekerdev/niriban/internal/collect/idle"
 	"github.com/jmeekerdev/niriban/internal/collect/niri"
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/store"
@@ -37,11 +38,11 @@ type Result struct {
 
 // Env is what the checks inspect.
 type Env struct {
-	Paths      config.Paths
-	Config     config.Config
-	NiriSocket string
-	Wayland    string
-	Now        time.Time
+	Paths         config.Paths
+	Config        config.Config
+	NiriSocket    string
+	WaylandSocket string
+	Now           time.Time
 }
 
 // Run executes every check in order.
@@ -51,7 +52,7 @@ func Run(ctx context.Context, env Env) []Result {
 		out = append(out, Result{l, name, fmt.Sprintf(format, args...)})
 	}
 	checkNiri(ctx, env, add)
-	checkIdle(env, add)
+	checkIdle(ctx, env, add)
 	checkDaemon(env, add)
 	checkHTTP(ctx, env, add)
 	checkShared(env, add)
@@ -76,20 +77,35 @@ func checkNiri(ctx context.Context, env Env, add adder) {
 	add(OK, "niri", "niri %s", v.Version)
 }
 
-func checkIdle(env Env, add adder) {
+func checkIdle(ctx context.Context, env Env, add adder) {
+	mode := env.Config.IdleSource
+	if mode == idle.ModeNone {
+		add(Warn, "idle", "disabled (idle_source = none)")
+		return
+	}
+	if mode == idle.ModeAuto || mode == idle.ModeWayland {
+		v, err := idle.Probe(ctx, env.WaylandSocket)
+		switch {
+		case err == nil && v >= 2:
+			add(OK, "idle", "wayland input idle (ext_idle_notifier_v1 v%d, ignores inhibitors)", v)
+			return
+		case mode == idle.ModeWayland && err != nil:
+			add(Fail, "idle", "cannot reach compositor at %s: %v", env.WaylandSocket, err)
+			return
+		case mode == idle.ModeWayland:
+			add(Fail, "idle", "compositor offers ext_idle_notifier_v1 v%d; input idle needs v2", v)
+			return
+		}
+	}
 	if len(env.Config.SwayidleCommand) == 0 {
-		add(Warn, "idle", "disabled in config")
+		add(Fail, "idle", "no input-idle support and swayidle_command is empty")
 		return
 	}
 	if _, err := exec.LookPath(env.Config.SwayidleCommand[0]); err != nil {
-		add(Fail, "idle", "%s not found in PATH", env.Config.SwayidleCommand[0])
+		add(Fail, "idle", "no input-idle support and %s not found in PATH", env.Config.SwayidleCommand[0])
 		return
 	}
-	if env.Wayland == "" {
-		add(Warn, "idle", "WAYLAND_DISPLAY not set; swayidle cannot connect")
-		return
-	}
-	add(OK, "idle", "%s available", env.Config.SwayidleCommand[0])
+	add(Warn, "idle", "using swayidle; idle inhibitors (video, keep-awake) will hide away time")
 }
 
 func checkDaemon(env Env, add adder) {

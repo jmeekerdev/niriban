@@ -7,6 +7,7 @@ import (
 
 	"github.com/jmeekerdev/niriban/internal/event"
 	"github.com/jmeekerdev/niriban/internal/procfs"
+	"github.com/jmeekerdev/niriban/internal/retry"
 )
 
 // Collector turns Niri's event stream into niriban events, reconnecting when Niri restarts.
@@ -18,8 +19,6 @@ type Collector struct {
 	Now      func() time.Time
 }
 
-const maxBackoff = 30 * time.Second
-
 // Run streams events into out until ctx ends.
 func (c *Collector) Run(ctx context.Context, out chan<- event.Event) {
 	if c.UIDOf == nil {
@@ -28,24 +27,7 @@ func (c *Collector) Run(ctx context.Context, out chan<- event.Event) {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	backoff := time.Second
-	for ctx.Err() == nil {
-		started := c.Now()
-		err := c.session(ctx, out)
-		if ctx.Err() != nil {
-			return
-		}
-		if c.Now().Sub(started) > time.Minute {
-			backoff = time.Second
-		}
-		c.Log.Warn("niri stream ended; retrying", "err", err, "in", backoff)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(backoff):
-		}
-		backoff = min(backoff*2, maxBackoff)
-	}
+	retry.Loop(ctx, c.Log, "niri event stream", func(ctx context.Context) error { return c.session(ctx, out) })
 }
 
 func (c *Collector) session(ctx context.Context, out chan<- event.Event) error {

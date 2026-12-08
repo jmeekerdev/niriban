@@ -9,8 +9,13 @@ niriban has three parts:
 | browser extension | your browser | sends active-tab, focus, audio and interaction metadata |
 
 Requirements: Linux, the [Niri](https://github.com/YaLTeR/niri) compositor
-(developed against 26.04), `swayidle` for idle detection, and a Chromium-based
-browser for the extension.
+(developed against 26.04), and a Chromium-based browser for the extension.
+
+Idle detection is built in: niriban asks the compositor directly
+(`ext_idle_notifier_v1` version 2, "input idle"), so it works alongside any
+shell or idle daemon, and it ignores idle inhibitors such as video playback or
+a "keep awake" toggle. `swayidle` is only needed as a fallback on compositors
+without that protocol.
 
 Choose **A (NixOS / home-manager)** or **B (any distro)**, then continue with
 **Browser extension** and **Verify**.
@@ -58,7 +63,7 @@ services.niriban.enable = true;
 # services.niriban.settings = { idle_timeout = "3m"; };
 ```
 
-This installs `niriban` and `swayidle`, a `niriban.service` user unit tied to
+This installs `niriban`, a `niriban.service` user unit tied to
 `graphical-session.target`, and shell hooks for every shell home-manager
 manages (`programs.bash`, `programs.zsh`, `programs.fish`).
 
@@ -90,8 +95,8 @@ prints nothing and always exits 0, so it never affects Claude.
 | Need | Arch | Debian / Ubuntu | Fedora |
 |---|---|---|---|
 | Go 1.26 or newer (build only) | `pacman -S go` | `apt install golang-go` | `dnf install golang` |
-| swayidle | `pacman -S swayidle` | `apt install swayidle` | `dnf install swayidle` |
 | git (to get the extension) | `pacman -S git` | `apt install git` | `dnf install git` |
+| swayidle (only for compositors without input idle) | `pacman -S swayidle` | `apt install swayidle` | `dnf install swayidle` |
 
 If your distro's Go is older than 1.26 but at least 1.21, the `go` command
 downloads the right toolchain by itself (`GOTOOLCHAIN=auto`, the default).
@@ -141,7 +146,7 @@ systemctl --user enable --now niriban
 ```
 
 The daemon needs `NIRI_SOCKET` and `WAYLAND_DISPLAY` in the systemd user
-environment. Starting Niri with `niri-session` imports them. Otherwise run
+environment (Niri's socket for windows, the Wayland socket for idle). Starting Niri with `niri-session` imports them. Otherwise run
 `systemctl --user import-environment NIRI_SOCKET WAYLAND_DISPLAY` from your
 Niri startup.
 
@@ -226,7 +231,7 @@ niriban doctor            # every component; FAIL lines need attention
 niriban events --since 10m
 ```
 
-`doctor` checks the Niri socket, swayidle, the daemon socket, the extension
+`doctor` checks the Niri socket, the idle source, the daemon socket, the extension
 endpoint and token, the shared socket and the database. It also shows when
 each source (niri, idle, shell, browser, claude) last reported, per user.
 
@@ -238,12 +243,13 @@ each source (niri, idle, shell, browser, claude) last reported, per user.
 
 ```toml
 http_addr            = "127.0.0.1:47321"   # extension endpoint; must be a loopback address
+idle_source          = "auto"              # auto | wayland | swayidle | none
 idle_timeout         = "2m0s"              # no input for this long counts as away
 heartbeat_interval   = "1m0s"
 title_debounce       = "5s"                # max rate for recording title-only changes
 retention_days       = 90                  # raw events older than this are deleted
 min_report_minutes   = 10
-swayidle_command     = ["swayidle", "-w"]  # [] disables idle detection
+swayidle_command     = ["swayidle", "-w"]  # used when idle_source is swayidle, or auto without input idle
 meeting_url_patterns = ['^https://teams\.microsoft\.com/', '^https://teams\.cloud\.microsoft/']
 redact_patterns      = []                  # extra regexes redacted from commands and prompts
 ```
@@ -264,8 +270,11 @@ Unknown keys are rejected, so `doctor` reports typos.
 
 - **`niri: NIRI_SOCKET is not set`**: the user service didn't inherit Niri's
   environment. See the `import-environment` note in section B, step 3.
-- **`idle: swayidle not found`**: install swayidle, or set
-  `swayidle_command = []` to run without idle detection.
+- **`idle: using swayidle`** (warning): your compositor lacks input-idle
+  support, so niriban fell back to swayidle. Idle inhibitors (video, keep-awake
+  toggles) will then hide time away from the keyboard.
+- **`idle: ... not found in PATH`**: the compositor lacks input idle and swayidle
+  isn't installed. Install swayidle, or set `idle_source = "none"`.
 - **`extension endpoint: connection refused`**: the daemon isn't running,
   or another program holds the port. Change `http_addr` and the port in the
   extension options to match.

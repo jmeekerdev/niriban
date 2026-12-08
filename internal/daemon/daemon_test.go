@@ -23,7 +23,7 @@ func TestDaemonRecordsEmittedEventsEndToEnd(t *testing.T) {
 		SharedDir:  filepath.Join(root, "missing-shared"),
 	}
 	cfg := config.Default()
-	cfg.SwayidleCommand = nil
+	cfg.IdleSource = "none"
 	d := &Daemon{Paths: paths, Config: cfg, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), DisableHTTP: true}
 
 	ctx, cancel := context.WithCancel(context.Background())

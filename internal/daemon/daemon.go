@@ -22,12 +22,13 @@ import (
 
 // Daemon is the niriban service.
 type Daemon struct {
-	Paths       config.Paths
-	Config      config.Config
-	Log         *slog.Logger
-	Self        string // path of the running binary, used for swayidle callbacks
-	NiriSocket  string // empty disables the Niri collector
-	DisableHTTP bool
+	Paths         config.Paths
+	Config        config.Config
+	Log           *slog.Logger
+	Self          string // path of the running binary, used for swayidle callbacks
+	NiriSocket    string // empty disables the Niri collector
+	WaylandSocket string // compositor socket for input-idle detection
+	DisableHTTP   bool
 }
 
 const queueSize = 4096
@@ -87,8 +88,15 @@ func (d *Daemon) Run(ctx context.Context) error {
 	} else {
 		d.Log.Warn("NIRI_SOCKET not set; window focus will not be recorded")
 	}
-	idleRunner := &idle.Runner{Command: d.Config.SwayidleCommand, Self: d.Self, Timeout: d.Config.IdleTimeout.Duration, Log: d.Log}
-	spawn(func() { idleRunner.Run(ctx) })
+	idleSource := &idle.Source{
+		Mode:    d.Config.IdleSource,
+		Socket:  d.WaylandSocket,
+		Timeout: d.Config.IdleTimeout.Duration,
+		Log:     d.Log,
+		Swayidle: &idle.Runner{Command: d.Config.SwayidleCommand, Self: d.Self,
+			Timeout: d.Config.IdleTimeout.Duration, Log: d.Log},
+	}
+	spawn(func() { idleSource.Run(ctx, events) })
 	spawn(func() { d.heartbeat(ctx, events) })
 	spawn(func() { d.retention(ctx, st) })
 

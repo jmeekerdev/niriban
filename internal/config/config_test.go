@@ -87,3 +87,11 @@ func TestValidateRequiresLoopbackHTTP(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateIdleSource(t *testing.T) {
+	c := Default()
+	c.IdleSource = "xscreensaver"
+	if c.Validate() == nil {
+		t.Fatal("bad idle_source accepted")
+	}
+}

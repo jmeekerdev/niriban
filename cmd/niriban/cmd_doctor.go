@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/jmeekerdev/niriban/internal/collect/idle"
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/doctor"
 	"github.com/jmeekerdev/niriban/internal/store"
@@ -25,7 +26,7 @@ func runDoctor(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	res := doctor.Run(ctx, doctor.Env{Paths: paths, Config: cfg, NiriSocket: os.Getenv("NIRI_SOCKET"),
-		Wayland: os.Getenv("WAYLAND_DISPLAY"), Now: time.Now()})
+		WaylandSocket: idle.SocketPath(), Now: time.Now()})
 	failed := false
 	for _, r := range res {
 		fmt.Printf("%-4s  %-18s %s\n", r.Level, r.Name, r.Detail)

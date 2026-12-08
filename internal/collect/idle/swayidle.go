@@ -1,4 +1,3 @@
-// Package idle supervises swayidle (ext-idle-notify) and routes its callbacks back as idle events.
 package idle
 
 import (
@@ -8,9 +7,12 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/jmeekerdev/niriban/internal/retry"
 )
 
-// Runner keeps a swayidle process alive for the daemon's lifetime.
+// Runner keeps a swayidle process alive; swayidle calls back into `niriban emit idle`.
+// It honours idle inhibitors, so it is only a fallback for compositors without input-idle support.
 type Runner struct {
 	Command []string // e.g. ["swayidle", "-w"]; empty disables idle detection
 	Self    string   // absolute path of the niriban binary
@@ -35,33 +37,17 @@ func (r *Runner) Args() []string {
 // Run starts swayidle and restarts it with backoff until ctx ends.
 func (r *Runner) Run(ctx context.Context) {
 	if len(r.Command) == 0 {
-		r.Log.Info("idle detection disabled (swayidle_command is empty)")
+		r.Log.Info("swayidle disabled (swayidle_command is empty)")
 		return
 	}
 	if _, err := exec.LookPath(r.Command[0]); err != nil {
 		r.Log.Warn("idle detection unavailable", "err", err)
 		return
 	}
-	backoff := time.Second
-	for ctx.Err() == nil {
+	retry.Loop(ctx, r.Log, "swayidle", func(ctx context.Context) error {
 		args := r.Args()
-		started := time.Now()
-		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
-		err := cmd.Run()
-		if ctx.Err() != nil {
-			return
-		}
-		if time.Since(started) > time.Minute {
-			backoff = time.Second
-		}
-		r.Log.Warn("swayidle exited; restarting", "err", err, "in", backoff)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(backoff):
-		}
-		backoff = min(backoff*2, 30*time.Second)
-	}
+		return exec.CommandContext(ctx, args[0], args[1:]...).Run()
+	})
 }
 
 func shellQuote(s string) string {

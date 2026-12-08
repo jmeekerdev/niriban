@@ -26,7 +26,7 @@
 
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {
-          packages = with pkgs; [ go gopls gotools sqlite swayidle fuzzel mako libnotify nodejs chromium zsh fish ];
+          packages = with pkgs; [ go gopls gotools sqlite wayland-utils swayidle fuzzel mako libnotify nodejs chromium zsh fish ];
           env.CGO_ENABLED = "0";
         };
       });

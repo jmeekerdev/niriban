@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -15,6 +16,7 @@ import (
 // Config is the user-editable configuration in config.toml.
 type Config struct {
 	HTTPAddr          string   `toml:"http_addr"`
+	IdleSource        string   `toml:"idle_source"`
 	IdleTimeout       Duration `toml:"idle_timeout"`
 	HeartbeatInterval Duration `toml:"heartbeat_interval"`
 	TitleDebounce     Duration `toml:"title_debounce"`
@@ -24,6 +26,9 @@ type Config struct {
 	MeetingURLs       []string `toml:"meeting_url_patterns"`
 	Redact            []string `toml:"redact_patterns"`
 }
+
+// IdleSources are the valid idle_source values (see package idle).
+var IdleSources = []string{"auto", "wayland", "swayidle", "none"}
 
 // Duration is a time.Duration that reads and writes as a string like "2m".
 type Duration struct{ time.Duration }
@@ -43,6 +48,7 @@ func (d Duration) MarshalText() ([]byte, error) { return []byte(d.String()), nil
 func Default() Config {
 	return Config{
 		HTTPAddr:          "127.0.0.1:47321",
+		IdleSource:        "auto",
 		IdleTimeout:       Duration{120 * time.Second},
 		HeartbeatInterval: Duration{60 * time.Second},
 		TitleDebounce:     Duration{5 * time.Second},
@@ -78,6 +84,8 @@ func (c Config) Validate() error {
 		return errors.New("heartbeat_interval must be at least 1s")
 	case c.RetentionDays < 1:
 		return errors.New("retention_days must be at least 1")
+	case !slices.Contains(IdleSources, c.IdleSource):
+		return fmt.Errorf("idle_source must be one of %v, got %q", IdleSources, c.IdleSource)
 	}
 	host, _, err := net.SplitHostPort(c.HTTPAddr)
 	if err != nil {

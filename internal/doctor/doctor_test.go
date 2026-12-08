@@ -25,10 +25,14 @@ func TestDoctorReportsMissingPiecesAndLastSeen(t *testing.T) {
 
 	cfg := config.Default()
 	cfg.HTTPAddr = "127.0.0.1:1"
-	res := Run(context.Background(), Env{Paths: paths, Config: cfg, Now: now})
+	cfg.SwayidleCommand = []string{"definitely-not-installed-swayidle"}
+	res := Run(context.Background(), Env{Paths: paths, Config: cfg, WaylandSocket: filepath.Join(root, "no-wayland"), Now: now})
 	byName := map[string][]Result{}
 	for _, r := range res {
 		byName[r.Name] = append(byName[r.Name], r)
+	}
+	if byName["idle"][0].Level != Fail {
+		t.Fatalf("idle with no compositor and no swayidle: %+v", byName["idle"])
 	}
 	if byName["niri"][0].Level != Fail || byName["daemon"][0].Level != Fail || byName["shared socket"][0].Level != Warn {
 		t.Fatalf("results: %+v", res)
