@@ -21,6 +21,8 @@ var commands = map[string]command{
 	"init":       {"write default config, token and systemd user unit", runInit},
 	"doctor":     {"check that every component is installed and reporting", runDoctor},
 	"events":     {"print recorded raw events", runEvents},
+	"today":      {"show where today's time went, by context and task", runToday},
+	"timeline":   {"show today's attributed segments in order", runTimeline},
 	"version":    {"print the version", func([]string) error { fmt.Println(version); return nil }},
 }
 

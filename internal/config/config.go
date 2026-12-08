@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"regexp"
 	"slices"
 	"time"
 
@@ -25,6 +26,21 @@ type Config struct {
 	SwayidleCommand   []string `toml:"swayidle_command"`
 	MeetingURLs       []string `toml:"meeting_url_patterns"`
 	Redact            []string `toml:"redact_patterns"`
+	DeadGap           Duration `toml:"dead_gap"`
+	BrowserApps       []string `toml:"browser_app_ids"`
+	TerminalApps      []string `toml:"terminal_app_ids"`
+	JiraProjects      []string `toml:"jira_projects"`
+	Rules             []Rule   `toml:"rules"`
+}
+
+// Rule relabels or ignores matching windows/tabs; patterns are regexes and all given ones must match.
+type Rule struct {
+	AppID  string `toml:"app_id,omitempty"`
+	URL    string `toml:"url,omitempty"`
+	Title  string `toml:"title,omitempty"`
+	Label  string `toml:"label,omitempty"`
+	Task   string `toml:"task,omitempty"`
+	Ignore bool   `toml:"ignore,omitempty"`
 }
 
 // IdleSources are the valid idle_source values (see package idle).
@@ -56,6 +72,10 @@ func Default() Config {
 		MinReportMinutes:  10,
 		SwayidleCommand:   []string{"swayidle", "-w"},
 		MeetingURLs:       []string{`^https://teams\.microsoft\.com/`, `^https://teams\.cloud\.microsoft/`},
+		DeadGap:           Duration{3 * time.Minute},
+		BrowserApps:       []string{"brave", "chromium", "google-chrome", "chrome-", "microsoft-edge", "vivaldi", "firefox"},
+		TerminalApps: []string{"foot", "kitty", "Alacritty", "org.wezfurlong.wezterm", "com.mitchellh.ghostty",
+			"org.gnome.Console", "org.gnome.Ptyxis", "konsole", "xterm"},
 	}
 }
 
@@ -82,10 +102,17 @@ func (c Config) Validate() error {
 		return errors.New("idle_timeout must be at least 10s")
 	case c.HeartbeatInterval.Duration < time.Second:
 		return errors.New("heartbeat_interval must be at least 1s")
+	case c.DeadGap.Duration < 2*c.HeartbeatInterval.Duration:
+		return errors.New("dead_gap must be at least twice heartbeat_interval")
 	case c.RetentionDays < 1:
 		return errors.New("retention_days must be at least 1")
 	case !slices.Contains(IdleSources, c.IdleSource):
 		return fmt.Errorf("idle_source must be one of %v, got %q", IdleSources, c.IdleSource)
+	}
+	for _, p := range c.MeetingURLs {
+		if _, err := regexp.Compile(p); err != nil {
+			return fmt.Errorf("meeting_url_patterns: %w", err)
+		}
 	}
 	host, _, err := net.SplitHostPort(c.HTTPAddr)
 	if err != nil {

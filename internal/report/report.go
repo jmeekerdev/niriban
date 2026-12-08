@@ -1,0 +1,143 @@
+// Package report renders attributed segments for the CLI: daily totals and the timeline.
+package report
+
+import (
+	"cmp"
+	"fmt"
+	"io"
+	"slices"
+	"time"
+
+	"github.com/jmeekerdev/niriban/internal/attrib"
+)
+
+// Total is time credited to one context or task.
+type Total struct {
+	Name string
+	D    time.Duration
+}
+
+// Summary is one day's totals.
+type Summary struct {
+	Tracked, Meetings time.Duration
+	First, Last       time.Time
+	Contexts, Tasks   []Total
+}
+
+// Unassigned names time with no task.
+const Unassigned = "Unassigned"
+
+// Summarize totals segments by context and task; contexts under minReport fold into "small stuff".
+func Summarize(segs []attrib.Segment, minReport time.Duration) Summary {
+	var s Summary
+	if len(segs) == 0 {
+		return s
+	}
+	s.First, s.Last = segs[0].Start, segs[len(segs)-1].End
+	var contexts, tasks []Total
+	for _, g := range segs {
+		s.Tracked += g.Duration()
+		if g.Meeting {
+			s.Meetings += g.Duration()
+		}
+		contexts = add(contexts, g.Label, g.Duration())
+		tasks = add(tasks, cmp.Or(g.Task, Unassigned), g.Duration())
+	}
+	small, n := time.Duration(0), 0
+	for _, c := range byDuration(contexts) {
+		if c.D < minReport {
+			small, n = small+c.D, n+1
+			continue
+		}
+		s.Contexts = append(s.Contexts, c)
+	}
+	if n > 0 {
+		s.Contexts = append(s.Contexts, Total{fmt.Sprintf("small stuff (%d)", n), small})
+	}
+	// Unassigned goes last: it is what is left, not a task.
+	s.Tasks = byDuration(tasks)
+	if i := slices.IndexFunc(s.Tasks, func(t Total) bool { return t.Name == Unassigned }); i >= 0 {
+		rest := s.Tasks[i]
+		s.Tasks = append(slices.Delete(s.Tasks, i, i+1), rest)
+	}
+	return s
+}
+
+func add(ts []Total, name string, d time.Duration) []Total {
+	if i := slices.IndexFunc(ts, func(t Total) bool { return t.Name == name }); i >= 0 {
+		ts[i].D += d
+		return ts
+	}
+	return append(ts, Total{name, d})
+}
+
+// byDuration sorts longest first; ties keep first-seen order.
+func byDuration(ts []Total) []Total {
+	out := slices.Clone(ts)
+	slices.SortStableFunc(out, func(a, b Total) int { return cmp.Compare(b.D, a.D) })
+	return out
+}
+
+// WriteToday prints the day's header line, context totals and task totals.
+func WriteToday(w io.Writer, s Summary, day time.Time) {
+	if s.Tracked == 0 {
+		fmt.Fprintf(w, "%s   nothing recorded\n", day.Format("Mon 02 Jan 2006"))
+		return
+	}
+	fmt.Fprintf(w, "%s   %s–%s   tracked %s   meetings %s\n", day.Format("Mon 02 Jan 2006"),
+		s.First.Format("15:04"), s.Last.Format("15:04"), dur(s.Tracked), dur(s.Meetings))
+	for _, sec := range []struct {
+		title string
+		rows  []Total
+	}{{"Contexts", s.Contexts}, {"Tasks", s.Tasks}} {
+		fmt.Fprintf(w, "\n%s\n", sec.title)
+		for _, t := range sec.rows {
+			fmt.Fprintf(w, "  %5s  %s\n", dur(t.D), t.Name)
+		}
+	}
+}
+
+// WriteTimeline prints segments in order; runs of segments shorter than brief fold into one line.
+func WriteTimeline(w io.Writer, segs []attrib.Segment, brief time.Duration) {
+	for i := 0; i < len(segs); i++ {
+		g := segs[i]
+		if g.Duration() < brief {
+			j := i
+			for j+1 < len(segs) && segs[j+1].Duration() < brief && segs[j+1].Start.Equal(segs[j].End) {
+				j++
+			}
+			if j > i {
+				var d time.Duration
+				for _, s := range segs[i : j+1] {
+					d += s.Duration()
+				}
+				line(w, g.Start, segs[j].End, d, fmt.Sprintf("· %d brief", j-i+1))
+				i = j
+				continue
+			}
+		}
+		name := g.Label
+		if g.Task != "" {
+			name += " [" + g.Task + "]"
+		}
+		if g.Confidence == attrib.Low {
+			name += " ?"
+		}
+		line(w, g.Start, g.End, g.Duration(), name)
+	}
+}
+
+func line(w io.Writer, from, to time.Time, d time.Duration, name string) {
+	fmt.Fprintf(w, "%s–%s  %6s  %s\n", from.Format("15:04"), to.Format("15:04"), dur(d), name)
+}
+
+func dur(d time.Duration) string {
+	m := int(d.Round(time.Minute) / time.Minute)
+	switch {
+	case d > 0 && m == 0:
+		return "<1m"
+	case m >= 60:
+		return fmt.Sprintf("%dh%02dm", m/60, m%60)
+	}
+	return fmt.Sprintf("%dm", m)
+}

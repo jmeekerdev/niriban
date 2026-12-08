@@ -5,6 +5,7 @@ Local-first work tracker for the Niri compositor.
 **Status:** phase 1 (capture): daemon, SQLite event log, Niri focus/window
 collector, native Wayland input-idle detection, browser extension, shell hooks
 (bash/zsh/fish), Claude Code hooks, shared socket for the agent user, `doctor`.
+Phase 2 (attribution) in progress: `niriban today` and `niriban timeline`.
 
 ## Build and test
 

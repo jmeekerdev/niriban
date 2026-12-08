@@ -1,0 +1,68 @@
+package report
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jmeekerdev/niriban/internal/attrib"
+)
+
+var t0 = time.Date(2026, 12, 8, 9, 0, 0, 0, time.Local)
+
+func seg(startMin, endMin int, label, task string) attrib.Segment {
+	return attrib.Segment{Start: t0.Add(time.Duration(startMin) * time.Minute), End: t0.Add(time.Duration(endMin) * time.Minute),
+		Context: attrib.Context{Label: label, Task: task, Meeting: strings.HasPrefix(label, "Meeting"), Confidence: attrib.High}}
+}
+
+var segs = []attrib.Segment{
+	seg(0, 60, "Terminal: niriban", ""),
+	seg(60, 61, "Slack: #ops", ""),
+	seg(61, 62, "Web: example.org", ""),
+	seg(62, 92, "Meeting: Weekly ops sync", ""),
+	seg(100, 175, "Jira OPS-7", "OPS-7"),
+	seg(175, 190, "Terminal: niriban", "OPS-7"),
+}
+
+func TestToday(t *testing.T) {
+	var b bytes.Buffer
+	WriteToday(&b, Summarize(segs, 10*time.Minute), t0)
+	want := `Tue 08 Dec 2026   09:00–12:10   tracked 3h02m   meetings 30m
+
+Contexts
+  1h15m  Terminal: niriban
+  1h15m  Jira OPS-7
+    30m  Meeting: Weekly ops sync
+     2m  small stuff (2)
+
+Tasks
+  1h30m  OPS-7
+  1h32m  Unassigned
+`
+	if b.String() != want {
+		t.Errorf("got:\n%s\nwant:\n%s", b.String(), want)
+	}
+}
+
+func TestTimelineFoldsBriefSegments(t *testing.T) {
+	var b bytes.Buffer
+	WriteTimeline(&b, segs, 5*time.Minute)
+	want := `09:00–10:00   1h00m  Terminal: niriban
+10:00–10:02      2m  · 2 brief
+10:02–10:32     30m  Meeting: Weekly ops sync
+10:40–11:55   1h15m  Jira OPS-7 [OPS-7]
+11:55–12:10     15m  Terminal: niriban [OPS-7]
+`
+	if b.String() != want {
+		t.Errorf("got:\n%s\nwant:\n%s", b.String(), want)
+	}
+}
+
+func TestEmptyDay(t *testing.T) {
+	var b bytes.Buffer
+	WriteToday(&b, Summarize(nil, 10*time.Minute), t0)
+	if !strings.Contains(b.String(), "nothing recorded") {
+		t.Errorf("got %q", b.String())
+	}
+}

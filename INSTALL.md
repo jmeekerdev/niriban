@@ -234,7 +234,12 @@ The database is migrated automatically on start.
 ```sh
 niriban doctor            # every component; FAIL lines need attention
 niriban events --since 10m
+niriban today             # where today's time went, by context and task (-date YYYY-MM-DD|yesterday)
+niriban timeline          # the same as ordered segments; runs shorter than -brief (1m) fold together
 ```
+
+Labels ending in `?` are low confidence. For example, the browser window's title
+did not match a reported tab, or a meeting was detected only from audio.
 
 `doctor` checks the Niri socket, the idle source, logind (lock and suspend), the daemon socket, the extension
 endpoint and token, the shared socket and the database. It also shows when
@@ -253,10 +258,37 @@ idle_timeout         = "2m0s"              # no input for this long counts as aw
 heartbeat_interval   = "1m0s"
 title_debounce       = "5s"                # max rate for recording title-only changes
 retention_days       = 90                  # raw events older than this are deleted
-min_report_minutes   = 10
+min_report_minutes   = 10                  # contexts shorter than this fold into "small stuff" in `today`
+dead_gap             = "3m0s"              # a gap between events longer than this counts as off
 swayidle_command     = ["swayidle", "-w"]  # used when idle_source is swayidle, or auto without input idle
 meeting_url_patterns = ['^https://teams\.microsoft\.com/', '^https://teams\.cloud\.microsoft/']
 redact_patterns      = []                  # extra regexes redacted from commands and prompts
+browser_app_ids      = ["brave", "chromium", "google-chrome", "chrome-", "microsoft-edge", "vivaldi", "firefox"]
+terminal_app_ids     = ["foot", "kitty", "Alacritty", "org.wezfurlong.wezterm", "com.mitchellh.ghostty",
+                        "org.gnome.Console", "org.gnome.Ptyxis", "konsole", "xterm"]   # app_id prefixes
+jira_projects        = []                  # e.g. ["OPS"]; empty accepts any KEY-123 except common noise (UTF-8, SHA-256)
+```
+
+### Label rules
+
+Rules run before the built-in labels, and the first match wins. `app_id`, `url`
+and `title` are regexes, and every one you give must match. For a browser window,
+`url` and `title` are the active tab's; for other windows, `title` is the
+window title. In `label` and `task`, `$1`, `$2`, … are the capture groups,
+numbered across `app_id`, then `url`, then `title`.
+
+```toml
+[[rules]]
+app_id = '^org\.keepassxc'
+ignore = true                      # never credit this window
+
+[[rules]]
+url   = '^https://wiki\.corp/spaces/(\w+)'
+label = "Wiki: $1"
+
+[[rules]]
+title = 'db-maintenance'
+task  = "OPS-412"                  # keep the built-in label, set the task
 ```
 
 Unknown keys are rejected, so `doctor` reports typos.

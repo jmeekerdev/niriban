@@ -1,0 +1,263 @@
+package attrib
+
+import (
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jmeekerdev/niriban/internal/event"
+)
+
+type focus struct {
+	appID, title string
+	pid          int64
+}
+
+type tab struct {
+	url, title         string
+	audible, capturing bool
+}
+
+// proc is a shell or Claude session, linked to a terminal window through its ancestor PIDs.
+type proc struct {
+	ancestors []int64
+	cwd, repo string
+	task, cmd string
+	running   bool
+	last      time.Time
+}
+
+// world is the replayed state of the desktop: focused window, browser tabs, shells and Claude sessions.
+type world struct {
+	opt        *Options
+	focus      *focus
+	tabs       map[int64]*tab
+	active     map[int64]int64 // browser window → active tab
+	browserWin int64
+	shells     map[int64]*proc
+	claude     map[string]*proc
+}
+
+func newWorld(opt *Options) *world {
+	return &world{opt: opt, tabs: map[int64]*tab{}, active: map[int64]int64{}, browserWin: -1,
+		shells: map[int64]*proc{}, claude: map[string]*proc{}}
+}
+
+func (w *world) apply(e event.Event) {
+	d := e.Data
+	switch e.Source + "." + e.Kind {
+	case "niri.focus":
+		w.focus = &focus{appID: str(d, "app_id"), title: str(d, "title"), pid: num(d, "pid")}
+	case "niri.unfocus":
+		w.focus = nil
+	case "browser.tab":
+		w.active[num(d, "window_id")] = num(d, "tab_id")
+		w.updateTab(d)
+	case "browser.audible":
+		w.updateTab(d)
+	case "browser.focus":
+		w.browserWin = num(d, "window_id")
+	case "browser.media":
+		w.tab(num(d, "tab_id")).capturing = flag(d, "capturing")
+	case "browser.snapshot":
+		// The snapshot re-sends every audible and capturing tab right after.
+		for _, t := range w.tabs {
+			t.audible, t.capturing = false, false
+		}
+		w.browserWin = num(d, "focused_window_id")
+	case "shell.start", "shell.end":
+		p := w.shell(num(d, "shell_pid"))
+		p.update(e)
+		p.running = e.Kind == "start"
+		if p.running {
+			p.cmd = str(d, "cmd")
+		}
+	case "claude.session_start", "claude.prompt", "claude.stop", "claude.session_end":
+		p := w.session(str(d, "session_id"))
+		p.update(e)
+		p.running = e.Kind != "session_end"
+	}
+}
+
+func (w *world) tab(id int64) *tab {
+	t, ok := w.tabs[id]
+	if !ok {
+		t = &tab{}
+		w.tabs[id] = t
+	}
+	return t
+}
+
+func (w *world) updateTab(d map[string]any) {
+	t := w.tab(num(d, "tab_id"))
+	t.url, t.title, t.audible = str(d, "url"), str(d, "title"), flag(d, "audible")
+}
+
+func (w *world) shell(pid int64) *proc {
+	if w.shells[pid] == nil {
+		w.shells[pid] = &proc{}
+	}
+	return w.shells[pid]
+}
+
+func (w *world) session(id string) *proc {
+	if w.claude[id] == nil {
+		w.claude[id] = &proc{}
+	}
+	return w.claude[id]
+}
+
+func (p *proc) update(e event.Event) {
+	p.ancestors, p.cwd, p.repo, p.task, p.last = ints(e.Data, "ancestors"), str(e.Data, "cwd"), str(e.Data, "repo"), str(e.Data, "task"), e.TS
+}
+
+// where names a process's location: its git repo, else its directory.
+func (p *proc) where() string {
+	if p.repo != "" {
+		return p.repo
+	}
+	if homeDir.MatchString(p.cwd) {
+		return "~"
+	}
+	return path.Base(p.cwd)
+}
+
+var homeDir = regexp.MustCompile(`^(/home/[^/]+|/root)/?$`)
+
+// context labels the focused window; rules run first, then the built-in browser, terminal and app labels.
+func (w *world) context() Context {
+	f := w.focus
+	if f == nil {
+		return Context{}
+	}
+	subj := subject{AppID: f.appID, Title: f.title}
+	var c Context
+	switch {
+	case hasPrefix(f.appID, w.opt.browserApps):
+		t, exact := w.tabFor(f.title)
+		c = Context{Label: "Browser", Confidence: Low}
+		if t != nil {
+			subj.URL, subj.Title = t.url, t.title
+			c.Label = browserLabel(t.url, t.title)
+			if exact {
+				c.Confidence = High
+			}
+		}
+	case hasPrefix(f.appID, w.opt.terminalApps):
+		c = w.terminal(f.pid)
+	case f.appID == "":
+		c = Context{Label: "App: unknown", Confidence: Low}
+	default:
+		c = Context{Label: "App: " + f.appID, Confidence: High}
+	}
+	if r, ok := w.opt.rules.apply(subj); ok {
+		if r.Ignore {
+			return Context{Ignore: true}
+		}
+		c.Label = cmpOr(r.Label, c.Label)
+		c.Task = cmpOr(r.Task, c.Task)
+	}
+	c.Task = cmpOr(c.Task, w.opt.jira.find(subj.URL+" "+subj.Title))
+	return c
+}
+
+// tabFor finds the active tab whose title the browser window shows ("<tab title> - Brave"),
+// falling back to the active tab of the browser window that last had focus.
+func (w *world) tabFor(title string) (*tab, bool) {
+	var best *tab
+	for win, id := range w.active {
+		t := w.tabs[id]
+		if t == nil || t.title == "" || (title != t.title && !strings.HasPrefix(title, t.title+" - ")) {
+			continue
+		}
+		if best == nil || len(t.title) > len(best.title) || len(t.title) == len(best.title) && win == w.browserWin {
+			best = t
+		}
+	}
+	if best != nil {
+		return best, true
+	}
+	if id, ok := w.active[w.browserWin]; ok {
+		return w.tabs[id], false
+	}
+	return nil, false
+}
+
+// terminal labels a terminal window from the newest shell or Claude session running inside it.
+func (w *world) terminal(pid int64) Context {
+	sh, cl := newestIn(w.shells, pid), newestIn(w.claude, pid)
+	if cl != nil && !cl.running {
+		cl = nil
+	}
+	if sh == nil && cl == nil {
+		return Context{Label: "Terminal", Confidence: Low}
+	}
+	if cl != nil && (sh == nil || !sh.last.After(cl.last)) {
+		return Context{Label: "Claude Code: " + cl.where(), Task: cl.task, Confidence: High}
+	}
+	c := Context{Label: "Terminal: " + sh.where(), Task: sh.task, Confidence: High}
+	if sh.running {
+		prog, args := splitCommand(sh.cmd)
+		if h := remoteHost(prog, args); h != "" {
+			c.Label = "SSH: " + h
+		} else if prog == "claude" {
+			c.Label = "Claude Code: " + sh.where()
+		}
+	}
+	return c
+}
+
+func newestIn[K comparable](procs map[K]*proc, pid int64) *proc {
+	var best *proc
+	for _, p := range procs {
+		if slices.Contains(p.ancestors, pid) && (best == nil || p.last.After(best.last)) {
+			best = p
+		}
+	}
+	return best
+}
+
+func hasPrefix(s string, prefixes []string) bool {
+	return s != "" && slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(s, p) })
+}
+
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+// Event data arrives as JSON (float64 numbers) from the store, or as Go ints in tests.
+func num(d map[string]any, k string) int64 {
+	switch v := d[k].(type) {
+	case float64:
+		return int64(v)
+	case int64:
+		return v
+	case int:
+		return int64(v)
+	}
+	return 0
+}
+
+func str(d map[string]any, k string) string { s, _ := d[k].(string); return s }
+
+func flag(d map[string]any, k string) bool { b, _ := d[k].(bool); return b }
+
+func ints(d map[string]any, k string) []int64 {
+	var out []int64
+	switch v := d[k].(type) {
+	case []any:
+		for _, x := range v {
+			out = append(out, num(map[string]any{"": x}, ""))
+		}
+	case []int:
+		for _, x := range v {
+			out = append(out, int64(x))
+		}
+	}
+	return out
+}

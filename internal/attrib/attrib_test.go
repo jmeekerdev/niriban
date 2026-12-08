@@ -1,0 +1,198 @@
+package attrib
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jmeekerdev/niriban/internal/config"
+	"github.com/jmeekerdev/niriban/internal/event"
+)
+
+var day = time.Date(2026, 12, 8, 0, 0, 0, 0, time.Local)
+
+func at(hms string) time.Time {
+	t, err := time.ParseInLocation("15:04:05", hms, time.Local)
+	if err != nil {
+		panic(err)
+	}
+	return day.Add(time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute + time.Duration(t.Second())*time.Second)
+}
+
+type kv = map[string]any
+
+func ev(hms, source, kind string, data kv) event.Event {
+	return event.Event{TS: at(hms), Source: source, Kind: kind, Data: data}
+}
+
+// day builds an event log with a heartbeat every minute from..to, so nothing is dead time unless removed.
+func log(from, to string, evs ...event.Event) []event.Event {
+	for t := at(from); t.Before(at(to)); t = t.Add(time.Minute) {
+		evs = append(evs, event.Event{TS: t, Source: "daemon", Kind: "heartbeat", Data: kv{}})
+	}
+	slices.SortStableFunc(evs, func(a, b event.Event) int { return a.TS.Compare(b.TS) })
+	return evs
+}
+
+func terminal(hms string) event.Event {
+	return ev(hms, "niri", "focus", kv{"app_id": "foot", "title": "zsh", "pid": 100})
+}
+
+func brave(hms, title string) event.Event {
+	return ev(hms, "niri", "focus", kv{"app_id": "brave-browser", "title": title + " - Brave", "pid": 200})
+}
+
+func tabEv(hms, kind string, tab int, url, title string, audible bool) event.Event {
+	return ev(hms, "browser", kind, kv{"window_id": 1, "tab_id": tab, "url": url, "title": title, "audible": audible})
+}
+
+func shellEv(hms, kind, cmd string) event.Event {
+	d := kv{"shell_pid": 300, "cwd": "/home/u/src/niriban", "repo": "niriban", "ancestors": []any{300.0, 100.0}}
+	if cmd != "" {
+		d["cmd"] = cmd
+	}
+	return ev(hms, "shell", kind, d)
+}
+
+func opts(t *testing.T, mod func(*config.Config)) *Options {
+	cfg := config.Default()
+	if mod != nil {
+		mod(&cfg)
+	}
+	o, err := NewOptions(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return o
+}
+
+// render prints segments as "HH:MM:SS-HH:MM:SS label [task]" lines for compact comparison.
+func render(segs []Segment) string {
+	var b strings.Builder
+	for _, s := range segs {
+		fmt.Fprintf(&b, "%s-%s %s", s.Start.Format("15:04:05"), s.End.Format("15:04:05"), s.Label)
+		if s.Task != "" {
+			fmt.Fprintf(&b, " [%s]", s.Task)
+		}
+		if s.Confidence == Low {
+			b.WriteString(" ?")
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+func check(t *testing.T, got []Segment, want ...string) {
+	t.Helper()
+	if g, w := render(got), strings.Join(want, "\n")+"\n"; g != w {
+		t.Errorf("segments:\n%s\nwant:\n%s", g, w)
+	}
+}
+
+func TestFocusTerminalThenBrowserTab(t *testing.T) {
+	evs := log("09:00:00", "09:20:00",
+		shellEv("08:59:00", "end", ""),
+		terminal("09:00:00"),
+		shellEv("09:02:00", "start", "ssh -p 22 admin@db-03"),
+		shellEv("09:05:00", "end", ""),
+		ev("09:09:58", "browser", "focus", kv{"window_id": 1}),
+		tabEv("09:09:59", "tab", 7, "https://app.slack.com/client/T/C", "infra-ops (Channel) - Acme - Slack", false),
+		brave("09:10:00", "infra-ops (Channel) - Acme - Slack"),
+		tabEv("09:15:00", "tab", 8, "https://acme.atlassian.net/browse/OPS-7", "[OPS-7] Backups - Jira", false),
+		brave("09:15:01", "[OPS-7] Backups - Jira"),
+	)
+	got := Build(evs, at("09:00:00"), at("09:20:00"), opts(t, nil))
+	check(t, got,
+		"09:00:00-09:02:00 Terminal: niriban",
+		"09:02:00-09:05:00 SSH: db-03",
+		"09:05:00-09:10:00 Terminal: niriban",
+		"09:10:00-09:15:00 Slack: #infra-ops",
+		"09:15:00-09:20:00 Jira OPS-7 [OPS-7]",
+	)
+}
+
+func TestIdleIsBackdatedAndDeadGapsCountAsOff(t *testing.T) {
+	evs := log("09:00:00", "09:25:00",
+		terminal("09:00:00"),
+		ev("09:12:00", "idle", "start", kv{"since_sec": 120}),
+		ev("09:15:00", "idle", "end", kv{}),
+	)
+	evs = slices.DeleteFunc(evs, func(e event.Event) bool { // daemon down 09:16-09:21
+		return e.TS.After(at("09:16:30")) && e.TS.Before(at("09:20:30"))
+	})
+	got := Build(evs, at("09:00:00"), at("09:25:00"), opts(t, nil))
+	check(t, got,
+		"09:00:00-09:10:00 Terminal ?",
+		"09:15:00-09:16:00 Terminal ?",
+		"09:21:00-09:25:00 Terminal ?",
+	)
+}
+
+func TestMeetingCaptureOutranksIdleButNotSleep(t *testing.T) {
+	teams := "https://teams.cloud.microsoft/v2/"
+	evs := log("10:00:00", "10:40:00",
+		terminal("10:00:00"),
+		tabEv("10:00:00", "tab", 5, teams, "(3) Calendar | Meeting join | Weekly ops sync | Microsoft Teams", false),
+		ev("10:00:01", "browser", "media", kv{"window_id": 1, "tab_id": 5, "capturing": true}),
+		tabEv("10:02:00", "tab", 5, teams, "Weekly ops sync | Microsoft Teams", true),
+		ev("10:10:00", "idle", "start", kv{"since_sec": 120}),
+		ev("10:20:00", "browser", "snapshot", kv{"focused_window_id": -1}),
+		ev("10:20:00", "browser", "media", kv{"window_id": 1, "tab_id": 5, "capturing": true}),
+		ev("10:25:00", "idle", "sleep", kv{}),
+		ev("10:26:00", "idle", "wake", kv{}),
+		ev("10:30:00", "browser", "media", kv{"window_id": 1, "tab_id": 5, "capturing": false}),
+		tabEv("10:30:00", "audible", 5, teams, "Weekly ops sync | Microsoft Teams", false),
+	)
+	got := Build(evs, at("10:00:00"), at("10:40:00"), opts(t, nil))
+	check(t, got,
+		"10:00:00-10:02:00 Terminal ?",
+		"10:02:00-10:25:00 Meeting: Weekly ops sync",
+		"10:26:00-10:30:00 Meeting: Weekly ops sync",
+	)
+}
+
+func TestAudibleOnlyMeetingNeedsMinimumLength(t *testing.T) {
+	teams := "https://teams.microsoft.com/"
+	evs := log("11:00:00", "11:20:00",
+		terminal("11:00:00"),
+		tabEv("11:01:00", "audible", 9, teams, "Chat | Microsoft Teams", true),
+		tabEv("11:01:02", "audible", 9, teams, "Chat | Microsoft Teams", false),
+		tabEv("11:05:00", "audible", 9, teams, "Standup | Microsoft Teams", true),
+		tabEv("11:06:00", "audible", 9, teams, "Standup | Microsoft Teams", false),
+		tabEv("11:07:00", "audible", 9, teams, "Standup | Microsoft Teams", true),
+		tabEv("11:09:00", "audible", 9, teams, "Standup | Microsoft Teams", false),
+	)
+	got := Build(evs, at("11:00:00"), at("11:20:00"), opts(t, nil))
+	check(t, got,
+		"11:00:00-11:05:00 Terminal ?",
+		"11:05:00-11:09:00 Meeting: Standup ?",
+		"11:09:00-11:20:00 Terminal ?",
+	)
+}
+
+func TestClaudeSessionRulesAndClipping(t *testing.T) {
+	claude := func(hms, kind string) event.Event {
+		return ev(hms, "claude", kind, kv{"session_id": "s1", "cwd": "/home/claude/work/infra", "repo": "infra",
+			"ancestors": []any{400.0, 300.0, 100.0}})
+	}
+	evs := log("12:00:00", "12:30:00",
+		shellEv("11:50:00", "start", "sudo -iu claude"),
+		terminal("11:55:00"),
+		claude("12:05:00", "session_start"),
+		claude("12:06:00", "prompt"),
+		claude("12:10:00", "session_end"),
+		ev("12:15:00", "niri", "focus", kv{"app_id": "org.keepassxc.KeePassXC", "title": "vault", "pid": 500}),
+		ev("12:20:00", "niri", "focus", kv{"app_id": "org.gnome.Nautilus", "title": "Files", "pid": 600}),
+	)
+	got := Build(evs, at("12:00:00"), at("12:25:00"), opts(t, func(c *config.Config) {
+		c.Rules = []config.Rule{{AppID: `keepassxc`, Ignore: true}, {AppID: `Nautilus`, Label: "Files", Task: "OPS-9"}}
+	}))
+	check(t, got,
+		"12:00:00-12:05:00 Terminal: niriban",
+		"12:05:00-12:10:00 Claude Code: infra",
+		"12:10:00-12:15:00 Terminal: niriban",
+		"12:20:00-12:25:00 Files [OPS-9]",
+	)
+}

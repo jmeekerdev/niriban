@@ -95,3 +95,41 @@ func TestValidateIdleSource(t *testing.T) {
 		t.Fatal("bad idle_source accepted")
 	}
 }
+
+func TestLoadRulesAndAttributionSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "c.toml")
+	os.WriteFile(path, []byte(`dead_gap = "5m"
+jira_projects = ["OPS"]
+
+[[rules]]
+app_id = "^org\\.keepassxc"
+ignore = true
+
+[[rules]]
+url = "^https://wiki\\.corp/(\\w+)"
+label = "Wiki: $1"
+`), 0o600)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DeadGap.Duration != 5*time.Minute || len(cfg.Rules) != 2 || !cfg.Rules[0].Ignore || cfg.Rules[1].Label != "Wiki: $1" {
+		t.Fatalf("unexpected: %+v", cfg)
+	}
+	if len(cfg.BrowserApps) == 0 || len(cfg.TerminalApps) == 0 {
+		t.Fatal("app id defaults lost")
+	}
+}
+
+func TestValidateRejectsShortDeadGapAndBadMeetingPattern(t *testing.T) {
+	c := Default()
+	c.DeadGap.Duration = time.Minute
+	if c.Validate() == nil {
+		t.Error("dead_gap below 2x heartbeat accepted")
+	}
+	c = Default()
+	c.MeetingURLs = []string{"("}
+	if c.Validate() == nil {
+		t.Error("bad meeting pattern accepted")
+	}
+}
