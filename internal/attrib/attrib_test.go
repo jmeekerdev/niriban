@@ -132,6 +132,26 @@ func TestIdleIsBackdatedAndDeadGapsCountAsOff(t *testing.T) {
 	)
 }
 
+// A daemon restart forgets idle, lock and sleep left open by the previous run (e.g. a reboot while locked).
+func TestDaemonStartClosesOpenAwayState(t *testing.T) {
+	evs := log("09:00:00", "09:10:00",
+		terminal("09:00:00"),
+		ev("09:01:00", "idle", "start", kv{"since_sec": 0}),
+		ev("09:01:00", "idle", "lock", kv{}),
+		ev("09:01:00", "idle", "sleep", kv{}),
+	)
+	evs = slices.DeleteFunc(evs, func(e event.Event) bool { // powered off 09:02-09:05
+		return e.TS.After(at("09:01:30")) && e.TS.Before(at("09:05:00"))
+	})
+	evs = append(evs, ev("09:05:00", "daemon", "start", kv{}))
+	slices.SortStableFunc(evs, func(a, b event.Event) int { return a.TS.Compare(b.TS) })
+	got := Build(evs, at("09:00:00"), at("09:10:00"), opts(t, nil))
+	check(t, got,
+		"09:00:00-09:01:00 Terminal ?",
+		"09:05:00-09:10:00 Terminal ?",
+	)
+}
+
 func TestMeetingCaptureOutranksIdleButNotSleep(t *testing.T) {
 	teams := "https://teams.cloud.microsoft/v2/"
 	evs := log("10:00:00", "10:40:00",

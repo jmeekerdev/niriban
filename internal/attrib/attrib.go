@@ -152,6 +152,10 @@ func Build(evs []event.Event, from, to time.Time, opt *Options) []Segment {
 			open(&slAt, e.TS)
 		case "idle.wake":
 			shut(&slAt, e.TS, &hard)
+		case "daemon.start": // a new run re-reports idle and lock; anything still open is stale
+			shut(&idleAt, e.TS, &soft)
+			shut(&lockAt, e.TS, &soft)
+			shut(&slAt, e.TS, &hard)
 		default:
 			w.apply(e)
 			if e.Source == "browser" {

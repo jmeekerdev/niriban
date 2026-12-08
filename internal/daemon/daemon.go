@@ -84,6 +84,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	spawn := func(f func()) { wg.Add(1); go func() { defer wg.Done(); f() }() }
 
+	// Recorded before any collector runs: attribution treats it as resetting idle and lock state.
+	events <- internalEvent("start", map[string]any{"pid": os.Getpid()})
 	hub := live.NewHub()
 	spawn(func() { hub.Serve(ctx, stateLn) })
 	spawn(func() { live.Run(ctx, tracker, hub, stateTick) })
@@ -123,7 +125,6 @@ func (d *Daemon) Run(ctx context.Context) error {
 	spawn(func() { d.retention(ctx, st) })
 
 	d.Log.Info("niriban daemon started", "user_socket", d.Paths.UserSocket(), "shared", sharedLn != nil, "http", httpLn != nil)
-	events <- internalEvent("start", map[string]any{"pid": os.Getpid()})
 
 	writerDone := make(chan struct{})
 	go func() { defer close(writerDone); d.write(st, tracker, events) }()
