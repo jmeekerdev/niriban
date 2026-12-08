@@ -9,7 +9,8 @@ import (
 type meeting struct {
 	span
 	name     string
-	captured bool // seen capturing mic/camera, not only playing audio
+	captured bool          // seen capturing mic/camera, not only playing audio
+	sound    time.Duration // time actually audible, for audio-only meetings
 }
 
 func (m meeting) context() Context {
@@ -52,6 +53,7 @@ func (ms *meetings) track(open map[int64]*meeting, id int64, t time.Time, on boo
 		m.name = cmpOr(meetingName(title), m.name)
 	case m != nil:
 		m.end = t
+		m.sound = m.len()
 		ms.done = append(ms.done, *m)
 		delete(open, id)
 	}
@@ -63,6 +65,7 @@ func (ms *meetings) finish(end time.Time, opt *Options) []meeting {
 	for _, open := range []map[int64]*meeting{ms.capture, ms.audible} {
 		for id, m := range open {
 			m.end = end
+			m.sound = m.len()
 			ms.done = append(ms.done, *m)
 			delete(open, id)
 		}
@@ -76,7 +79,9 @@ func (ms *meetings) finish(end time.Time, opt *Options) []meeting {
 		}
 	}
 	captured = joinMeetings(captured, captureJoin)
-	heard = slices.DeleteFunc(joinMeetings(heard, audibleHold), func(m meeting) bool { return m.len() < audibleMin })
+	heard = slices.DeleteFunc(joinMeetings(heard, audibleHold), func(m meeting) bool {
+		return m.len() < audibleMin || m.sound < audibleSound
+	})
 	return append(captured, heard...)
 }
 
@@ -91,6 +96,7 @@ func joinMeetings(ms []meeting, tol time.Duration) []meeting {
 				p.end = m.end
 			}
 			p.name = cmpOr(m.name, p.name)
+			p.sound += m.sound
 			continue
 		}
 		out = append(out, m)

@@ -49,8 +49,9 @@ func TestTimelineFoldsBriefSegments(t *testing.T) {
 	var b bytes.Buffer
 	WriteTimeline(&b, segs, 5*time.Minute)
 	want := `09:00–10:00   1h00m  Terminal: niriban
-10:00–10:02      2m  · 2 brief
+10:00–10:02      2m  · 2 brief (Slack: #ops, Web: example.org)
 10:02–10:32     30m  Meeting: Weekly ops sync
+10:32–10:40      8m  (away)
 10:40–11:55   1h15m  Jira OPS-7 [OPS-7]
 11:55–12:10     15m  Terminal: niriban [OPS-7]
 `
@@ -64,5 +65,15 @@ func TestEmptyDay(t *testing.T) {
 	WriteToday(&b, Summarize(nil, 10*time.Minute), t0)
 	if !strings.Contains(b.String(), "nothing recorded") {
 		t.Errorf("got %q", b.String())
+	}
+}
+
+func TestBriefNamesTopThreeByTime(t *testing.T) {
+	var b bytes.Buffer
+	WriteTimeline(&b, []attrib.Segment{
+		seg(0, 1, "A", ""), seg(1, 2, "B", ""), seg(2, 3, "C", ""), seg(3, 4, "B", ""), seg(4, 5, "D", ""), seg(5, 6, "C", ""),
+	}, 5*time.Minute)
+	if want := "09:00–09:06      6m  · 6 brief (B, C, A)\n"; b.String() != want {
+		t.Errorf("got %q, want %q", b.String(), want)
 	}
 }

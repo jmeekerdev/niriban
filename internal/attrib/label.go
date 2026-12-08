@@ -64,12 +64,15 @@ func slackLabel(title string) string {
 }
 
 // Parts of a Teams title that say where you are rather than which meeting it is.
-var teamsNoise = []string{"Microsoft Teams", "Teams", "Calendar", "Chat", "Activity", "Meeting join"}
+var teamsNoise = []string{"Microsoft Teams", "Teams", "Calendar", "Chat", "Activity", "Meeting join", "Meeting compact view"}
+
+// Teams appends the signed-in account's tag, e.g. "(External)"; it is not part of the name.
+var accountTag = regexp.MustCompile(`\s*\(External\)$`)
 
 // meetingName extracts the meeting's name from a call tab's title, or "" when it has none.
 func meetingName(title string) string {
 	for _, p := range strings.Split(unreadPrefix.ReplaceAllString(title, ""), " | ") {
-		if p = strings.TrimSpace(p); p != "" && !slices.Contains(teamsNoise, p) {
+		if p = strings.TrimSpace(accountTag.ReplaceAllString(p, "")); p != "" && !slices.Contains(teamsNoise, p) {
 			return p
 		}
 	}

@@ -43,9 +43,10 @@ type Segment struct {
 func (s Segment) Duration() time.Duration { return s.End.Sub(s.Start) }
 
 const (
-	captureJoin = 10 * time.Second // re-joins capture spans split by a browser snapshot
-	audibleHold = 2 * time.Minute  // audible-only meetings: bridge silences this long
-	audibleMin  = 2 * time.Minute  // ...and ignore shorter sounds (chat notifications)
+	captureJoin  = 10 * time.Second // re-joins capture spans split by a browser snapshot
+	audibleHold  = 2 * time.Minute  // audible-only meetings: bridge silences this long
+	audibleMin   = 2 * time.Minute  // ...and need to span this long
+	audibleSound = time.Minute      // ...with this much actual sound, so join/leave chimes don't count
 )
 
 // Options holds the compiled attribution settings.

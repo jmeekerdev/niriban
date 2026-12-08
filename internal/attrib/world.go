@@ -12,7 +12,7 @@ import (
 
 type focus struct {
 	appID, title string
-	pid          int64
+	window, pid  int64
 }
 
 type tab struct {
@@ -36,12 +36,13 @@ type world struct {
 	tabs       map[int64]*tab
 	active     map[int64]int64 // browser window → active tab
 	browserWin int64
+	shown      map[int64]int64 // niri window → browser window it last matched, for when tab titles change first
 	shells     map[int64]*proc
 	claude     map[string]*proc
 }
 
 func newWorld(opt *Options) *world {
-	return &world{opt: opt, tabs: map[int64]*tab{}, active: map[int64]int64{}, browserWin: -1,
+	return &world{opt: opt, tabs: map[int64]*tab{}, active: map[int64]int64{}, browserWin: -1, shown: map[int64]int64{},
 		shells: map[int64]*proc{}, claude: map[string]*proc{}}
 }
 
@@ -49,7 +50,7 @@ func (w *world) apply(e event.Event) {
 	d := e.Data
 	switch e.Source + "." + e.Kind {
 	case "niri.focus":
-		w.focus = &focus{appID: str(d, "app_id"), title: str(d, "title"), pid: num(d, "pid")}
+		w.focus = &focus{appID: str(d, "app_id"), title: str(d, "title"), window: num(d, "window_id"), pid: num(d, "pid")}
 	case "niri.unfocus":
 		w.focus = nil
 	case "browser.tab":
@@ -58,7 +59,9 @@ func (w *world) apply(e event.Event) {
 	case "browser.audible":
 		w.updateTab(d)
 	case "browser.focus":
-		w.browserWin = num(d, "window_id")
+		if id := num(d, "window_id"); id >= 0 { // -1: Brave lost focus, maybe to its own popup
+			w.browserWin = id
+		}
 	case "browser.media":
 		w.tab(num(d, "tab_id")).capturing = flag(d, "capturing")
 	case "browser.snapshot":
@@ -66,7 +69,9 @@ func (w *world) apply(e event.Event) {
 		for _, t := range w.tabs {
 			t.audible, t.capturing = false, false
 		}
-		w.browserWin = num(d, "focused_window_id")
+		if id := num(d, "focused_window_id"); id >= 0 {
+			w.browserWin = id
+		}
 	case "shell.start", "shell.end":
 		p := w.shell(num(d, "shell_pid"))
 		p.update(e)
@@ -136,7 +141,7 @@ func (w *world) context() Context {
 	var c Context
 	switch {
 	case hasPrefix(f.appID, w.opt.browserApps):
-		t, exact := w.tabFor(f.title)
+		t, exact := w.tabFor(f)
 		c = Context{Label: "Browser", Confidence: Low}
 		if t != nil {
 			subj.URL, subj.Title = t.url, t.title
@@ -163,23 +168,30 @@ func (w *world) context() Context {
 	return c
 }
 
-// tabFor finds the active tab whose title the browser window shows ("<tab title> - Brave"),
-// falling back to the active tab of the browser window that last had focus.
-func (w *world) tabFor(title string) (*tab, bool) {
+// tabFor finds the active tab whose title the browser window shows ("<tab title> - Brave"). Failing
+// that, the active tab of the browser window it last matched (a tab title changed first), else of the focused one.
+func (w *world) tabFor(f *focus) (*tab, bool) {
+	title := f.title
 	var best *tab
+	bestWin := int64(-1)
 	for win, id := range w.active {
 		t := w.tabs[id]
 		if t == nil || t.title == "" || (title != t.title && !strings.HasPrefix(title, t.title+" - ")) {
 			continue
 		}
 		if best == nil || len(t.title) > len(best.title) || len(t.title) == len(best.title) && win == w.browserWin {
-			best = t
+			best, bestWin = t, win
 		}
 	}
 	if best != nil {
+		w.shown[f.window] = bestWin
 		return best, true
 	}
-	if id, ok := w.active[w.browserWin]; ok {
+	win, ok := w.shown[f.window]
+	if !ok {
+		win = w.browserWin
+	}
+	if id, ok := w.active[win]; ok {
 		return w.tabs[id], false
 	}
 	return nil, false

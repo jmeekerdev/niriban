@@ -196,3 +196,33 @@ func TestClaudeSessionRulesAndClipping(t *testing.T) {
 		"12:20:00-12:25:00 Files [OPS-9]",
 	)
 }
+
+func TestBrowserTitleLagKeepsTheWindowsTab(t *testing.T) {
+	teams := "https://teams.cloud.microsoft/v2/"
+	evs := log("13:00:00", "13:05:00",
+		ev("12:59:59", "browser", "focus", kv{"window_id": 1}),
+		tabEv("13:00:00", "tab", 5, teams, "Chat | Microsoft Teams", false),
+		brave("13:00:00", "Chat | Microsoft Teams"),
+		ev("13:01:00", "browser", "focus", kv{"window_id": -1}), // a Brave popup took focus
+		tabEv("13:02:00", "tab", 5, "https://app.slack.com/client/T/C", "ops (Channel) - Acme - Slack", false),
+		brave("13:02:01", "ops (Channel) - Acme - Slack"),
+	)
+	got := Build(evs, at("13:00:00"), at("13:05:00"), opts(t, nil))
+	check(t, got,
+		"13:00:00-13:02:00 Teams",
+		"13:02:00-13:05:00 Slack: #ops",
+	)
+}
+
+func TestMeetingChimesAreNotAMeeting(t *testing.T) {
+	teams := "https://teams.microsoft.com/"
+	title := "(13) Calendar | Meeting with Jane | Microsoft Teams"
+	evs := log("14:00:00", "14:10:00",
+		terminal("14:00:00"),
+		tabEv("14:01:00", "audible", 9, teams, title, true),
+		tabEv("14:01:03", "audible", 9, teams, title, false),
+		tabEv("14:03:00", "audible", 9, teams, title, true),
+		tabEv("14:03:03", "audible", 9, teams, title, false),
+	)
+	check(t, Build(evs, at("14:00:00"), at("14:10:00"), opts(t, nil)), "14:00:00-14:10:00 Terminal ?")
+}

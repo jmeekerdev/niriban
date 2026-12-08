@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jmeekerdev/niriban/internal/attrib"
@@ -97,21 +98,29 @@ func WriteToday(w io.Writer, s Summary, day time.Time) {
 	}
 }
 
-// WriteTimeline prints segments in order; runs of segments shorter than brief fold into one line.
+// WriteTimeline prints segments in order; runs of segments shorter than brief fold into one line,
+// and uncredited gaps (away, idle, off) of at least brief show as "(away)".
 func WriteTimeline(w io.Writer, segs []attrib.Segment, brief time.Duration) {
 	for i := 0; i < len(segs); i++ {
 		g := segs[i]
+		if i > 0 && g.Start.Sub(segs[i-1].End) >= max(brief, time.Minute) {
+			line(w, segs[i-1].End, g.Start, g.Start.Sub(segs[i-1].End), "(away)")
+		}
 		if g.Duration() < brief {
 			j := i
 			for j+1 < len(segs) && segs[j+1].Duration() < brief && segs[j+1].Start.Equal(segs[j].End) {
 				j++
 			}
 			if j > i {
-				var d time.Duration
+				var (
+					d      time.Duration
+					totals []Total
+				)
 				for _, s := range segs[i : j+1] {
 					d += s.Duration()
+					totals = add(totals, s.Label, s.Duration())
 				}
-				line(w, g.Start, segs[j].End, d, fmt.Sprintf("· %d brief", j-i+1))
+				line(w, g.Start, segs[j].End, d, fmt.Sprintf("· %d brief (%s)", j-i+1, topNames(totals, 3)))
 				i = j
 				continue
 			}
@@ -125,6 +134,16 @@ func WriteTimeline(w io.Writer, segs []attrib.Segment, brief time.Duration) {
 		}
 		line(w, g.Start, g.End, g.Duration(), name)
 	}
+}
+
+// topNames lists the n longest totals, longest first.
+func topNames(ts []Total, n int) string {
+	ts = byDuration(ts)
+	names := make([]string, 0, n)
+	for _, t := range ts[:min(n, len(ts))] {
+		names = append(names, t.Name)
+	}
+	return strings.Join(names, ", ")
 }
 
 func line(w io.Writer, from, to time.Time, d time.Duration, name string) {

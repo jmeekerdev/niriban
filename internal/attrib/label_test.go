@@ -36,6 +36,9 @@ func TestMeetingName(t *testing.T) {
 		{"Weekly ops sync | Microsoft Teams", "Weekly ops sync"},
 		{"Meeting with Jane | Microsoft Teams", "Meeting with Jane"},
 		{"Microsoft Teams", ""},
+		{"(13) Calendar | (External) | Microsoft Teams", ""},
+		{"(13) Calendar | Meeting with Jane (External) | Microsoft Teams", "Meeting with Jane"},
+		{"Meeting compact view | Meeting with Jane | Microsoft Teams", "Meeting with Jane"},
 		{"Meet - abc-defg-hij", "Meet - abc-defg-hij"},
 	}
 	for _, c := range cases {
