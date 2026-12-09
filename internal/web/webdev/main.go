@@ -1,0 +1,89 @@
+// Command webdev serves the web UI over a throwaway database with a fake Jira, for development.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/jmeekerdev/niriban/internal/attrib"
+	"github.com/jmeekerdev/niriban/internal/config"
+	"github.com/jmeekerdev/niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/jira"
+	"github.com/jmeekerdev/niriban/internal/live"
+	"github.com/jmeekerdev/niriban/internal/store"
+	"github.com/jmeekerdev/niriban/internal/web"
+)
+
+type fakeJira struct{}
+
+func (fakeJira) Mine() ([]jira.Issue, error) {
+	return []jira.Issue{
+		{Key: "OPS-101", Summary: "Rotate the staging TLS certificates", Status: "To Do"},
+		{Key: "OPS-102", Summary: "Postgres failover drill write-up", Status: "In Progress"},
+		{Key: "OPS-107", Summary: "Budget review for Q1 tooling", Status: "To Do"},
+	}, nil
+}
+func (fakeJira) Browse(key string) string { return "https://example.atlassian.net/browse/" + key }
+
+func main() {
+	addr := flag.String("addr", "127.0.0.1:47399", "listen address")
+	dir := flag.String("dir", "", "data directory (default: a new temp dir)")
+	flag.Parse()
+	if *dir == "" {
+		*dir, _ = os.MkdirTemp("", "niriban-webdev")
+	}
+	st, err := store.Open(filepath.Join(*dir, "niriban.db"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	opt, err := attrib.NewOptions(config.Default())
+	if err != nil {
+		log.Fatal(err)
+	}
+	tr := live.NewTracker(opt, time.Minute)
+	hub := live.NewHub()
+	add := func(evs ...event.Event) {
+		if err := st.Insert(context.Background(), evs...); err != nil {
+			log.Fatal(err)
+		}
+		tr.Add(evs...)
+	}
+	seed(add)
+	go live.Run(context.Background(), tr, hub, 5*time.Second)
+
+	srv := &web.Server{Store: st, Hub: hub, Opt: opt, MinReport: time.Minute, Jira: fakeJira{}, Token: "dev", Addr: *addr,
+		Now: time.Now, Log: slog.Default(),
+		Open: func(key string) { log.Printf("would open workspace %s", key) },
+		Emit: func(w event.Wire) error { add(event.FromWire(w, os.Getuid(), time.Now())); return nil }}
+	fmt.Printf("http://%s/login?t=dev  (data in %s)\n", *addr, *dir)
+	log.Fatal(http.ListenAndServe(*addr, srv.Handler()))
+}
+
+// seed writes manual entries over the morning so the day view has something to show.
+func seed(add func(...event.Event)) {
+	now := time.Now()
+	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	entry := func(h, m, mins int, label, task string, meeting bool) event.Event {
+		from := day.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute)
+		return event.Event{TS: from, Source: "manual", Kind: "entry", UID: os.Getuid(), Data: map[string]any{
+			"from_ms": from.UnixMilli(), "to_ms": from.Add(time.Duration(mins) * time.Minute).UnixMilli(),
+			"label": label, "task": task, "meeting": meeting}}
+	}
+	add(
+		entry(8, 30, 25, "Slack: #infra-ops", "", false),
+		entry(8, 55, 1, "Email (Outlook)", "", false),
+		entry(8, 56, 1, "Slack: #general", "", false),
+		entry(8, 57, 1, "Email (Outlook)", "", false),
+		entry(9, 0, 30, "Weekly ops sync", "", true),
+		entry(9, 30, 55, "Jira OPS-102", "OPS-102", false),
+		entry(10, 40, 40, "SSH: db-03", "OPS-102", false),
+		entry(11, 30, 20, "Write notes", "", false),
+	)
+}

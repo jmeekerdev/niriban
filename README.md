@@ -5,8 +5,10 @@ Local-first work tracker for the Niri compositor.
 **Status:** phase 1 (capture): daemon, SQLite event log, Niri focus/window
 collector, native Wayland input-idle detection, browser extension, shell hooks
 (bash/zsh/fish), Claude Code hooks, shared socket for the agent user, `doctor`.
-Phase 2 (attribution) in progress: `niriban today`, `niriban timeline`, and a live
-state stream for status bars (`niriban state`).
+Phase 2 (attribution): `niriban today`, `niriban timeline`, and a live
+state stream for status bars (`niriban state`). Jira tickets, ticket workspaces and
+worklogs; a Quickshell shell (`shell/`); and a local web UI with a planning board
+and a day editor (`niriban web`).
 
 ## Build and test
 
@@ -14,8 +16,9 @@ state stream for status bars (`niriban state`).
 nix develop            # go, gopls, wayland-info, swayidle (fallback testing), fuzzel, mako, node, chromium, zsh, fish
 go test -race ./...
 node --test extension/*.test.mjs
+node --test internal/web/tests/*.test.mjs
 nix build              # static binary in result/bin/niriban
-nix flake check        # Go tests + extension tests
+nix flake check        # Go tests + extension, shell and web UI tests
 ```
 
 Without Nix: `CGO_ENABLED=0 go build -o bin/niriban ./cmd/niriban`.

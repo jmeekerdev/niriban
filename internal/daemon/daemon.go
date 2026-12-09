@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,9 +22,11 @@ import (
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/event"
 	"github.com/jmeekerdev/niriban/internal/ingest"
+	"github.com/jmeekerdev/niriban/internal/jira"
 	"github.com/jmeekerdev/niriban/internal/live"
 	"github.com/jmeekerdev/niriban/internal/niriws"
 	"github.com/jmeekerdev/niriban/internal/store"
+	"github.com/jmeekerdev/niriban/internal/web"
 )
 
 // Daemon is the niriban service.
@@ -57,10 +61,15 @@ func (d *Daemon) Run(ctx context.Context) error {
 	events := make(chan event.Event, queueSize)
 	in := ingest.New(redactor, events, d.Log)
 
-	tracker, err := d.loadTracker(st)
+	opt, err := attrib.NewOptions(d.Config)
 	if err != nil {
 		return err
 	}
+	tracker, err := d.loadTracker(st, opt)
+	if err != nil {
+		return err
+	}
+	hub := live.NewHub()
 	stateLn, err := ingest.Listen(ingest.SocketSpec{Path: d.Paths.StateSocket(), Mode: 0o600, DirMode: 0o700})
 	if err != nil {
 		return fmt.Errorf("state socket: %w", err)
@@ -71,7 +80,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		return fmt.Errorf("user socket: %w", err)
 	}
 	sharedLn := d.listenShared()
-	httpSrv, httpLn, err := d.listenHTTP(in)
+	httpSrv, httpLn, err := d.listenHTTP(in, d.webServer(st, hub, opt, in))
 	if err != nil {
 		userLn.Close()
 		stateLn.Close()
@@ -88,7 +97,6 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	// Recorded before any collector runs: attribution treats it as resetting idle and lock state.
 	events <- internalEvent("start", map[string]any{"pid": os.Getpid()})
-	hub := live.NewHub()
 	spawn(func() { hub.Serve(ctx, stateLn) })
 	spawn(func() { live.Run(ctx, tracker, hub, stateTick) })
 	spawn(func() { in.ServeUnix(ctx, userLn, ingest.UserPolicy) })
@@ -96,6 +104,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		spawn(func() { in.ServeUnix(ctx, sharedLn, ingest.SharedPolicy) })
 	}
 	if httpSrv != nil {
+		httpSrv.BaseContext = func(net.Listener) context.Context { return ctx } // ends open state streams on shutdown
 		spawn(func() { httpSrv.Serve(httpLn) })
 		spawn(func() {
 			<-ctx.Done()
@@ -175,7 +184,8 @@ func (d *Daemon) listenShared() *net.UnixListener {
 	return ln
 }
 
-func (d *Daemon) listenHTTP(in *ingest.Ingester) (*http.Server, net.Listener, error) {
+// listenHTTP serves the extension endpoint under /v1/ and the web UI everywhere else.
+func (d *Daemon) listenHTTP(in *ingest.Ingester, ui *web.Server) (*http.Server, net.Listener, error) {
 	if d.DisableHTTP {
 		return nil, nil, nil
 	}
@@ -183,17 +193,65 @@ func (d *Daemon) listenHTTP(in *ingest.Ingester) (*http.Server, net.Listener, er
 	if err != nil {
 		return nil, nil, fmt.Errorf("token: %w", err)
 	}
+	if ui.Token, err = config.EnsureToken(d.Paths.WebTokenFile()); err != nil {
+		return nil, nil, fmt.Errorf("web token: %w", err)
+	}
 	ln, err := net.Listen("tcp", d.Config.HTTPAddr)
 	if err != nil {
 		return nil, nil, fmt.Errorf("http listen: %w", err)
 	}
 	srv := &http.Server{
-		Handler:           in.HTTPHandler(token, os.Getuid()),
+		Handler:           splitHTTP(in.HTTPHandler(token, os.Getuid()), ui.Handler()),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 	}
 	return srv, ln, nil
 }
+
+func splitHTTP(extension, ui http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v1/") {
+			extension.ServeHTTP(w, r)
+			return
+		}
+		ui.ServeHTTP(w, r)
+	})
+}
+
+// webServer prepares the web UI; its token is filled in when the HTTP listener starts.
+func (d *Daemon) webServer(st *store.Store, hub *live.Hub, opt *attrib.Options, in *ingest.Ingester) *web.Server {
+	ui := &web.Server{Store: st, Hub: hub, Opt: opt, Addr: d.Config.HTTPAddr, Now: time.Now, Log: d.Log,
+		MinReport: time.Duration(d.Config.MinReportMinutes) * time.Minute,
+		Emit:      func(w event.Wire) error { return in.Accept(ingest.UserPolicy, w, os.Getuid()) },
+		Open:      d.openTicket}
+	if d.Config.Jira.Enabled() {
+		ui.Jira = jiraSource{d.Config.Jira}
+	}
+	return ui
+}
+
+// openTicket runs `niriban jira open KEY` so the CLI keeps owning the launch record.
+func (d *Daemon) openTicket(key string) {
+	go func() {
+		out, err := exec.Command(d.Self, "jira", "open", "--", key).CombinedOutput()
+		if err != nil {
+			d.Log.Warn("could not open ticket workspace", "key", key, "err", err, "out", strings.TrimSpace(string(out)))
+		}
+	}()
+}
+
+// jiraSource reads the API token on each fetch, so fixing the token file needs no restart.
+type jiraSource struct{ cfg config.Jira }
+
+func (j jiraSource) Mine() ([]jira.Issue, error) {
+	tok, err := j.cfg.Token()
+	if err != nil {
+		return nil, err
+	}
+	return jira.New(j.cfg.URL, j.cfg.Email, tok).Mine()
+}
+
+func (j jiraSource) Browse(key string) string { return jira.New(j.cfg.URL, "", "").Browse(key) }
 
 const (
 	batchMax   = 256
@@ -235,11 +293,7 @@ func (d *Daemon) write(st *store.Store, tracker *live.Tracker, events <-chan eve
 }
 
 // loadTracker seeds live state with today's stored events, so a restart keeps the day's totals.
-func (d *Daemon) loadTracker(st *store.Store) (*live.Tracker, error) {
-	opt, err := attrib.NewOptions(d.Config)
-	if err != nil {
-		return nil, err
-	}
+func (d *Daemon) loadTracker(st *store.Store, opt *attrib.Options) (*live.Tracker, error) {
 	now := time.Now()
 	from := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Add(-live.Lookback)
 	evs, err := st.Events(context.Background(), from, now.Add(event.MaxSkew))

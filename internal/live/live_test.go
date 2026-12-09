@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -159,5 +160,21 @@ func TestStateMarksManualTimer(t *testing.T) {
 	s := tr.State(at(10, 0)) // the timer keeps running through the dead gap
 	if s.Current == nil || s.Current.Label != "Planning" || !s.Current.Manual || s.Current.Sec != 50*60 {
 		t.Fatalf("current %+v", s.Current)
+	}
+}
+
+func TestSubscribeGetsLatestThenStops(t *testing.T) {
+	h := NewHub()
+	h.Publish(State{Day: "2027-01-04"})
+	lines, stop, ok := h.Subscribe()
+	if !ok {
+		t.Fatal("subscribe refused")
+	}
+	if l := <-lines; !strings.Contains(string(l), "2027-01-04") {
+		t.Fatalf("first line %q", l)
+	}
+	stop()
+	if _, open := <-lines; open {
+		t.Fatal("channel still open after stop")
 	}
 }

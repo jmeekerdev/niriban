@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>niriban</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="/icon.svg" alt="" width="22" height="22">niriban</div>
+  <nav>
+    <a href="#board" data-view="board">Board</a>
+    <a href="#day" data-view="day">Day</a>
+  </nav>
+  <div id="now" class="now" aria-live="polite"></div>
+</header>
+<main>
+  <section id="board-view" class="board" aria-label="Board"></section>
+  <section id="day-view" class="day" aria-label="Day" hidden></section>
+</main>
+<div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

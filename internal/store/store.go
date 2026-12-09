@@ -33,6 +33,22 @@ var migrations = []string{
 	);
 	CREATE INDEX events_ts ON events(ts_ms);
 	CREATE INDEX events_source_ts ON events(source, ts_ms);`,
+	`CREATE TABLE tasks (
+		id         INTEGER PRIMARY KEY,
+		key        TEXT UNIQUE,
+		title      TEXT    NOT NULL,
+		created_ms INTEGER NOT NULL,
+		done_ms    INTEGER,
+		dropped_ms INTEGER
+	);
+	CREATE TABLE plan_items (
+		day        TEXT    NOT NULL,
+		task_id    INTEGER NOT NULL REFERENCES tasks(id),
+		pos        INTEGER NOT NULL,
+		started_ms INTEGER,
+		PRIMARY KEY (day, task_id)
+	);
+	CREATE TABLE plan_days (day TEXT PRIMARY KEY);`,
 }
 
 // Open opens (creating if needed, mode 0600) and migrates the database at path.

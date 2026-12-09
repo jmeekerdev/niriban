@@ -101,7 +101,7 @@ func (t *Tracker) State(now time.Time) State {
 	segs := attrib.Build(t.evs, from, now, t.opt)
 	t.mu.Unlock()
 
-	s := State{At: now, Day: from.Format(time.DateOnly), Today: today(report.Summarize(segs, t.minReport))}
+	s := State{At: now, Day: from.Format(time.DateOnly), Today: Totals(report.Summarize(segs, t.minReport))}
 	if n := len(segs); n > 0 && !segs[n-1].End.Before(now) {
 		s.Current = current(segs[n-1], now)
 	}
@@ -117,7 +117,8 @@ func current(g attrib.Segment, now time.Time) *Current {
 		Since: g.Start, Sec: secs(now.Sub(g.Start))}
 }
 
-func today(s report.Summary) Today {
+// Totals is a summary in its stream form.
+func Totals(s report.Summary) Today {
 	return Today{TrackedSec: secs(s.Tracked), MeetingSec: secs(s.Meetings),
 		Contexts: totals(s.Contexts), Tasks: totals(s.Tasks), Users: totals(s.Users)}
 }

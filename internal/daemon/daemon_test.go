@@ -6,6 +6,8 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
@@ -85,6 +87,20 @@ func TestDaemonRecordsEmittedEventsEndToEnd(t *testing.T) {
 	for i := range want {
 		if kinds[i] != want[i] {
 			t.Fatalf("events %v, want %v", kinds, want)
+		}
+	}
+}
+
+func TestSplitHTTPSendsV1ToTheExtension(t *testing.T) {
+	tag := func(s string) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, s) })
+	}
+	h := splitHTTP(tag("ext"), tag("ui"))
+	for path, want := range map[string]string{"/v1/ping": "ext", "/": "ui", "/api/board": "ui", "/v1": "ui"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Body.String() != want {
+			t.Errorf("%s went to %s, want %s", path, w.Body, want)
 		}
 	}
 }

@@ -188,8 +188,8 @@ type TimelineSegment struct {
 	Confidence string    `json:"confidence"`
 }
 
-// WriteTimelineJSON writes every segment unfolded; front-ends decide how to draw short ones.
-func WriteTimelineJSON(w io.Writer, segs []attrib.Segment) error {
+// Timeline converts segments to their front-end form.
+func Timeline(segs []attrib.Segment) []TimelineSegment {
 	out := make([]TimelineSegment, 0, len(segs))
 	for _, g := range segs {
 		conf := "high"
@@ -199,5 +199,10 @@ func WriteTimelineJSON(w io.Writer, segs []attrib.Segment) error {
 		out = append(out, TimelineSegment{Start: g.Start, End: g.End, Sec: int64(g.Duration() / time.Second), Label: g.Label,
 			Task: g.Task, User: g.User, Meeting: g.Meeting, Manual: g.Manual, Confidence: conf})
 	}
-	return json.NewEncoder(w).Encode(out)
+	return out
+}
+
+// WriteTimelineJSON writes every segment unfolded; front-ends decide how to draw short ones.
+func WriteTimelineJSON(w io.Writer, segs []attrib.Segment) error {
+	return json.NewEncoder(w).Encode(Timeline(segs))
 }

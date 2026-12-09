@@ -27,6 +27,7 @@ var commands = map[string]command{
 	"jira":       {"list, search and create tickets; open a workspace for one", runJira},
 	"worklog":    {"review the day's ticket time and log it to Jira", runWorklog},
 	"state":      {"stream live state as JSON lines (-once for one)", runState},
+	"web":        {"print (or -open) the link that signs a browser in to the web UI", runWeb},
 	"version":    {"print the version", func([]string) error { fmt.Println(version); return nil }},
 }
 

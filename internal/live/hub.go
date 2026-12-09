@@ -46,6 +46,15 @@ func (h *Hub) Publish(s State) bool {
 	return true
 }
 
+// Subscribe returns a channel of state lines, starting with the latest, and a func that ends it; ok is false when full.
+func (h *Hub) Subscribe() (lines <-chan []byte, stop func(), ok bool) {
+	c, ok := h.join()
+	if !ok {
+		return nil, nil, false
+	}
+	return c, func() { h.leave(c) }, true
+}
+
 func (h *Hub) join() (chan []byte, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

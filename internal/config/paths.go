@@ -38,6 +38,7 @@ func xdg(name, fallback string) string {
 
 func (p Paths) ConfigFile() string   { return filepath.Join(p.ConfigDir, "config.toml") }
 func (p Paths) TokenFile() string    { return filepath.Join(p.ConfigDir, "token") }
+func (p Paths) WebTokenFile() string { return filepath.Join(p.ConfigDir, "web-token") }
 func (p Paths) TemplatesDir() string { return filepath.Join(p.ConfigDir, "templates") }
 func (p Paths) DBFile() string       { return filepath.Join(p.DataDir, "niriban.db") }
 func (p Paths) UserSocket() string   { return filepath.Join(p.RuntimeDir, "ingest.sock") }

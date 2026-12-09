@@ -24,6 +24,12 @@
           for f in dev/*.mjs; do node --check "$f"; done
           touch $out
         '';
+        web-tests = pkgs.runCommand "niriban-web-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
+          cp -r ${./internal/web} web && cd web
+          node --test tests/*.test.mjs
+          node --check static/app.js
+          touch $out
+        '';
         release = pkgs.runCommand "niriban-release-tests" { nativeBuildInputs = [ pkgs.git ]; } ''
           bash ${./scripts}/release_test.sh && touch $out
         '';

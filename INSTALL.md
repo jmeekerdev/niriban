@@ -378,6 +378,33 @@ time and comment, switch off what you don't want sent, then **Log to Jira**.
 `doctor` checks that the token file is readable. The shell's sidebar shows the same tickets,
 with buttons to open a ticket's workspace or start a timer on it.
 
+### Web UI: board and day editor
+
+The daemon serves a web UI on the same loopback address as the extension endpoint
+(`http_addr`, default `127.0.0.1:47321`). It is behind its own token in
+`~/.config/niriban/web-token`, so it is readable only by your user:
+
+```sh
+niriban web          # prints the sign-in link
+niriban web -open    # opens it in the default browser
+```
+
+The link sets a cookie that lasts a year. For an app window, open the link in Brave and install the
+page as an app: use the install button at the right end of the address bar.
+After that the app opens straight to the board. If the cookie is ever cleared, open the link again.
+
+- **Board:** has four columns.
+  - Backlog: your open Jira tickets plus items you add.
+  - Today, In progress and Done.
+  - Drag cards between columns, or use their buttons.
+  - Starting a ticket opens its workspace, as `niriban jira open` does. Starting an ad-hoc item starts a timer on it.
+  - A planned card moves to In progress by itself once it has time today.
+  - Unfinished cards carry over to the next day and show how many days they have been carried.
+  - Marking a card Done is local: it doesn't change the ticket in Jira.
+- **Day:** shows any day's timeline, with neighbouring segments joined and brief switches folded.
+  **Edit** or **Add** credits a span by hand (relabel, set a ticket, mark it a meeting, or ignore it), exactly as
+  `niriban track add` does; the original events are untouched.
+
 ### Live state
 
 The daemon streams what it is crediting right now as JSON lines on
@@ -411,7 +438,7 @@ each source (niri, idle, shell, browser, claude) last reported, per user.
 `~/.config/niriban/config.toml`. Every key is optional; these are the defaults:
 
 ```toml
-http_addr            = "127.0.0.1:47321"   # extension endpoint; must be a loopback address
+http_addr            = "127.0.0.1:47321"   # extension endpoint and web UI; must be a loopback address
 idle_source          = "auto"              # auto | wayland | swayidle | none
 idle_timeout         = "2m0s"              # no input for this long counts as away
 heartbeat_interval   = "1m0s"
@@ -465,6 +492,7 @@ Unknown keys are rejected, so `doctor` reports typos.
 |---|---|
 | `~/.config/niriban/config.toml` | configuration |
 | `~/.config/niriban/token` | extension bearer token (0600) |
+| `~/.config/niriban/web-token` | web UI sign-in token (0600) |
 | `~/.local/share/niriban/niriban.db` | event database (0600) |
 | `$XDG_RUNTIME_DIR/niriban/ingest.sock` | private ingest socket (0600) |
 | `$XDG_RUNTIME_DIR/niriban/state.sock` | live state stream (0600) |

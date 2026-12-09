@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"os"
 	"time"
@@ -53,7 +52,7 @@ func daySegments(date string) (config.Config, time.Time, []attrib.Segment, error
 	if err != nil {
 		return cfg, time.Time{}, nil, err
 	}
-	from, to, err := dayRange(date, time.Now())
+	from, to, err := live.DayRange(date, time.Now())
 	if err != nil {
 		return cfg, from, nil, err
 	}
@@ -62,39 +61,6 @@ func daySegments(date string) (config.Config, time.Time, []attrib.Segment, error
 		return cfg, from, nil, err
 	}
 	defer st.Close()
-	evs, err := st.Events(context.Background(), from.Add(-live.Lookback), to)
-	if err != nil {
-		return cfg, from, nil, err
-	}
-	late, err := st.EventsOfKind(context.Background(), "manual", "entry", to) // corrections made after the day
-	if err != nil {
-		return cfg, from, nil, err
-	}
-	evs = append(evs, late...)
-	return cfg, from, attrib.Build(evs, from, to, opt), nil
-}
-
-// dayRange returns local midnight to the next midnight, or to now for today.
-func dayRange(arg string, now time.Time) (time.Time, time.Time, error) {
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	day := today
-	switch arg {
-	case "", "today":
-	case "yesterday":
-		day = today.AddDate(0, 0, -1)
-	default:
-		d, err := time.ParseInLocation(time.DateOnly, arg, now.Location())
-		if err != nil {
-			return day, day, err
-		}
-		day = d
-	}
-	if day.After(today) {
-		return day, day, errors.New("that day has not happened yet")
-	}
-	end := day.AddDate(0, 0, 1)
-	if end.After(now) {
-		end = now
-	}
-	return day, end, nil
+	segs, err := live.Day(context.Background(), st, from, to, opt)
+	return cfg, from, segs, err
 }
