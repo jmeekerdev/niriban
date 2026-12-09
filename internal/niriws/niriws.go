@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/jmeekerdev/niriban/internal/collect/niri"
 )
@@ -23,6 +24,7 @@ func Socket() (Requester, error) {
 }
 
 type workspace struct {
+	ID           uint64  `json:"id"`
 	Idx          int     `json:"idx"`
 	Name         *string `json:"name"`
 	Output       *string `json:"output"`
@@ -41,12 +43,12 @@ func Open(req Requester, key string, launch [][]string) error {
 	if err != nil {
 		return err
 	}
-	if w := named(ws, key); w == nil {
-		idx, err := emptyOnFocusedOutput(ws)
-		if err != nil {
+	w := named(ws, key)
+	if w == nil {
+		if w, err = emptyOnFocusedOutput(ws); err != nil {
 			return err
 		}
-		if err := req(action("SetWorkspaceName", obj{"name": key, "workspace": obj{"Index": idx}}), nil); err != nil {
+		if err := req(action("SetWorkspaceName", obj{"name": key, "workspace": obj{"Index": w.Idx}}), nil); err != nil {
 			return err
 		}
 	} else if w.ActiveWindow != nil {
@@ -56,11 +58,51 @@ func Open(req Requester, key string, launch [][]string) error {
 		return err
 	}
 	for _, argv := range launch {
-		if err := req(action("Spawn", obj{"command": argv}), nil); err != nil {
+		if err := spawnAndWait(req, w.ID, argv); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+var (
+	waitFor   = 10 * time.Second // per command; one that opens no window of its own only delays the rest
+	pollEvery = 100 * time.Millisecond
+)
+
+// spawnAndWait runs argv and waits until a new window shows up on the workspace, so windows open in launch order.
+func spawnAndWait(req Requester, wsID uint64, argv []string) error {
+	before, err := windowsOn(req, wsID)
+	if err != nil {
+		return err
+	}
+	if err := req(action("Spawn", obj{"command": argv}), nil); err != nil {
+		return err
+	}
+	for deadline := time.Now().Add(waitFor); time.Now().Before(deadline); time.Sleep(pollEvery) {
+		if n, err := windowsOn(req, wsID); err != nil || n > before {
+			return err
+		}
+	}
+	return nil
+}
+
+func windowsOn(req Requester, wsID uint64) (int, error) {
+	var out struct {
+		Windows []struct {
+			WorkspaceID *uint64 `json:"workspace_id"`
+		}
+	}
+	if err := req("Windows", &out); err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, w := range out.Windows {
+		if w.WorkspaceID != nil && *w.WorkspaceID == wsID {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // Close drops the workspace's name; Niri removes it once it is empty.
@@ -92,22 +134,22 @@ func named(ws []workspace, name string) *workspace {
 	return nil
 }
 
-// emptyOnFocusedOutput is the index of the last unnamed, windowless workspace on the focused output.
-func emptyOnFocusedOutput(ws []workspace) (int, error) {
+// emptyOnFocusedOutput is the last unnamed, windowless workspace on the focused output.
+func emptyOnFocusedOutput(ws []workspace) (*workspace, error) {
 	var out *string
 	for _, w := range ws {
 		if w.IsFocused {
 			out = w.Output
 		}
 	}
-	best := 0
-	for _, w := range ws {
-		if w.ActiveWindow == nil && w.Name == nil && w.Output != nil && out != nil && *w.Output == *out && w.Idx > best {
-			best = w.Idx
+	var best *workspace
+	for i, w := range ws {
+		if w.ActiveWindow == nil && w.Name == nil && w.Output != nil && out != nil && *w.Output == *out && (best == nil || w.Idx > best.Idx) {
+			best = &ws[i]
 		}
 	}
-	if best == 0 {
-		return 0, errors.New("no empty workspace on the focused output")
+	if best == nil {
+		return nil, errors.New("no empty workspace on the focused output")
 	}
 	return best, nil
 }

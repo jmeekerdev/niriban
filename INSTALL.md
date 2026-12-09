@@ -311,6 +311,8 @@ exists, it switches to it, and runs `launch` again only if you have closed all i
 toward that ticket, whatever it shows, though meetings and your own timers still win.
 
 `launch` is a list of commands, with `{key}`, `{url}`, `{dir}` and `{ai_user}` filled in.
+They start one at a time: each gets up to 10 seconds to open its window on the workspace before
+the next starts, so the windows line up left to right in the order you list them.
 Commands that use `{ai_user}` are skipped while `ai_user` is empty. The default is:
 
 ```toml

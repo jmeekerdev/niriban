@@ -35,12 +35,19 @@ func jiraEnv() (*jiraDeps, *fakeJira, *bytes.Buffer, *[]string) {
 	cfg.Launch = [][]string{{"brave", "--new-window", "{url}"}, {"foot", "-D", "{dir}"}}
 	d := &jiraDeps{cfg: cfg, api: func() (jiraAPI, error) { return api, nil }, out: out,
 		niri: func() (niriws.Requester, error) {
+			spawned := 0 // each spawn opens a window on workspace 7 at once
 			return func(req, out any) error {
-				if req == "Workspaces" {
-					return json.Unmarshal([]byte(`{"Workspaces":[{"idx":1,"name":null,"output":"o","is_focused":true,"active_window_id":null}]}`), out)
+				switch req {
+				case "Workspaces":
+					return json.Unmarshal([]byte(`{"Workspaces":[{"id":7,"idx":1,"name":null,"output":"o","is_focused":true,"active_window_id":null}]}`), out)
+				case "Windows":
+					return json.Unmarshal([]byte(`{"Windows":[`+strings.Repeat(`{"workspace_id":7},`, spawned)+`{"workspace_id":1}]}`), out)
 				}
 				b, _ := json.Marshal(req)
 				*calls = append(*calls, string(b))
+				if strings.Contains(string(b), "Spawn") {
+					spawned++
+				}
 				return nil
 			}, nil
 		}}

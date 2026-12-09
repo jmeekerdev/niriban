@@ -4,25 +4,42 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const two = `[{"id":1,"idx":1,"name":null,"output":"eDP-1","is_focused":true,"active_window_id":8},
  {"id":3,"idx":2,"name":null,"output":"eDP-1","is_focused":false,"active_window_id":null},
  {"id":5,"idx":1,"name":null,"output":"HDMI-A-1","is_focused":false,"active_window_id":null}]`
 
-// fakeNiri answers the Workspaces request with ws and records every other request as JSON.
+// fakeNiri answers Workspaces with ws and Windows with one window per spawned command (except "never"),
+// placed on workspace id 3, and records every action as JSON.
 func fakeNiri(ws string, calls *[]string) Requester {
+	windows := 0
 	return func(req, out any) error {
-		if req == "Workspaces" {
+		switch req {
+		case "Workspaces":
 			return json.Unmarshal([]byte(`{"Workspaces":`+ws+`}`), out)
+		case "Windows":
+			list := make([]map[string]any, windows)
+			for i := range list {
+				list[i] = map[string]any{"id": i + 100, "workspace_id": 3}
+			}
+			b, _ := json.Marshal(map[string]any{"Windows": list})
+			return json.Unmarshal(b, out)
 		}
 		b, _ := json.Marshal(req)
 		*calls = append(*calls, string(b))
+		if strings.Contains(string(b), "Spawn") && !strings.Contains(string(b), "never") {
+			windows++
+		}
 		return nil
 	}
 }
+
+func init() { pollEvery = 0 }
 
 func TestOpenNamesTheEmptyWorkspaceAndOpensTheTicket(t *testing.T) {
 	var calls []string
@@ -93,5 +110,31 @@ func TestOpenRelaunchesAnEmptyTicketWorkspace(t *testing.T) {
 	}
 	if !reflect.DeepEqual(calls, want) {
 		t.Fatalf("calls %q", calls)
+	}
+}
+
+// Each command's window must show up before the next starts, so they line up in launch order.
+func TestOpenWaitsForEachWindowInTurn(t *testing.T) {
+	var calls []string
+	seen := []int{}
+	base := fakeNiri(two, &calls)
+	spy := func(req, out any) error {
+		err := base(req, out)
+		if req == "Windows" {
+			seen = append(seen, len(calls))
+		}
+		return err
+	}
+	defer func(d time.Duration) { waitFor = d }(waitFor)
+	waitFor = 50 * time.Millisecond
+	if err := Open(spy, "OPS-12", [][]string{{"never"}, {"a"}, {"b"}}); err != nil {
+		t.Fatal(err)
+	}
+	// calls: name, focus, spawn never (times out), spawn a (seen), spawn b (seen)
+	if len(calls) != 5 || seen[len(seen)-1] != 5 || !slices.Contains(seen, 4) {
+		t.Fatalf("calls %q, window polls after call counts %v", calls, seen)
+	}
+	if slices.Contains(seen, 5) && slices.Index(seen, 5) < slices.Index(seen, 4) {
+		t.Fatalf("spawned b before a's window appeared: %v", seen)
 	}
 }
