@@ -43,17 +43,32 @@ func (ms *meetings) observe(t time.Time, w *world) {
 	if w.browserRecording() {
 		call = w.callTab(t)
 	}
-	for _, id := range w.tabIDs() {
+	for _, id := range ms.relevant(w, call) {
 		tb := w.tabs[id]
 		live := !joining(tb.title)
 		capturing := tb.capturing || id == call
 		name := callName(tb.url, tb.title)
-		if h := w.huddle(); name == slackHuddle && h != "" {
-			name += ": " + h
+		if name == slackHuddle {
+			if h := w.huddle(); h != "" {
+				name += ": " + h
+			}
 		}
 		ms.track(ms.capture, id, t, live && capturing, name, true)
-		ms.track(ms.audible, id, t, live && tb.audible && ms.opt.meetingURL(tb.url), name, false)
+		ms.track(ms.audible, id, t, live && tb.audible && tb.meetingSite, name, false)
 	}
+}
+
+// relevant lists, in id order, the tabs that can open or close a span: any other tab is quiet and has none open.
+// Closed tabs stay in the world all day, so looking at every tab on every event grows quadratic.
+func (ms *meetings) relevant(w *world, call int64) []int64 {
+	var ids []int64
+	for id, tb := range w.tabs {
+		if tb.audible || tb.capturing || id == call || ms.capture[id] != nil || ms.audible[id] != nil {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 func (ms *meetings) track(open map[int64]*meeting, id int64, t time.Time, on bool, name string, captured bool) {

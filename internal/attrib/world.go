@@ -21,6 +21,7 @@ type focus struct {
 
 type tab struct {
 	url, title         string
+	meetingSite        bool // url matches meeting_url_patterns; cached since closed tabs are never dropped
 	audible, capturing bool
 	seen               time.Time     // last tab report; tabs of a killed browser are never closed, only go quiet
 	since              time.Time     // when heard was last brought up to date
@@ -147,7 +148,10 @@ func (w *world) tab(id int64) *tab {
 
 func (w *world) updateTab(d map[string]any, at time.Time) {
 	t := w.tab(num(d, "tab_id"))
-	t.url, t.title, t.seen = str(d, "url"), str(d, "title"), at
+	if url := str(d, "url"); url != t.url { // a new tab starts with "", which is no meeting site
+		t.url, t.meetingSite = url, w.opt.meetingURL(url)
+	}
+	t.title, t.seen = str(d, "title"), at
 	t.setAudible(flag(d, "audible"), at)
 }
 
@@ -162,8 +166,11 @@ func (w *world) tabIDs() []int64 {
 // played the most sound during the recording, else the last one reported (Slack sits open all day).
 func (w *world) callTab(at time.Time) int64 {
 	best := int64(-1)
-	for _, id := range w.tabIDs() {
-		if t := w.tabs[id]; w.opt.meetingURL(t.url) && (best < 0 || w.louder(t, w.tabs[best], at)) {
+	for id, t := range w.tabs {
+		if !t.meetingSite {
+			continue
+		}
+		if b := w.tabs[best]; best < 0 || w.louder(t, b, at) || (!w.louder(b, t, at) && id < best) { // ties: lowest id
 			best = id
 		}
 	}
