@@ -2,6 +2,7 @@ pragma Singleton
 import Quickshell
 import Quickshell.Networking
 import QtQuick
+import "../lib/network.mjs" as N
 
 // NetworkManager devices through Quickshell.Networking: Wi-Fi and Ethernet state, icons and actions.
 Singleton {
@@ -11,8 +12,8 @@ Singleton {
     readonly property var wifi: devices.find(d => d.type === DeviceType.Wifi) ?? null
     readonly property var wired: devices.filter(d => d.type === DeviceType.Wired)
     readonly property var wiredUp: wired.find(d => d.connected) ?? null
-    readonly property var networks: wifi ? [...wifi.networks.values].sort((a, b) => (b.connected - a.connected) || (b.known - a.known) || (b.signalStrength - a.signalStrength)) : []
-    readonly property var activeWifi: networks.find(n => n.connected) ?? null
+    // Found without sorting: busy places have hundreds of access points whose signal changes constantly.
+    readonly property var activeWifi: wifi ? wifi.networks.values.find(n => n.connected) ?? null : null
     readonly property bool wifiOn: Networking.wifiEnabled
     readonly property bool online: !!wiredUp || !!activeWifi
     readonly property bool limited: online && Networking.connectivity !== NetworkConnectivity.Full && Networking.connectivity !== NetworkConnectivity.Unknown
@@ -32,6 +33,26 @@ Singleton {
         : wifi && !wifiOn ? "Wi-Fi off" : "Disconnected"
 
     function setWifi(on) { Networking.wifiEnabled = on; }
-    function scan(on) { if (wifi) wifi.scannerEnabled = on; }
-    function secured(n) { return n.security !== WifiSecurityType.Open && n.security !== WifiSecurityType.Unknown; }
+    // The popup's list: refreshed every 2s while it is open, and replaced only when the order changes.
+    property var shown: []
+    readonly property bool listing: Ui.popup === "network"
+    onListingChanged: if (wifi) wifi.scannerEnabled = listing
+    function refreshShown() {
+        const list = wifi ? N.pickNetworks([...wifi.networks.values], 25) : [];
+        if (N.listKey(list) !== N.listKey(shown)) shown = list;
+    }
+    Timer {
+        interval: 2000
+        running: root.listing
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: root.refreshShown()
+    }
+    // Access points come and go; drop vanished ones before their rows read them.
+    Connections {
+        target: root.listing ? root.wifi?.networks ?? null : null
+        function onValuesChanged() { root.refreshShown(); }
+    }
+
+    function secured(n) { return !!n && n.security !== WifiSecurityType.Open && n.security !== WifiSecurityType.Unknown; }
 }

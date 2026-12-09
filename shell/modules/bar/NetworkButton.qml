@@ -19,7 +19,6 @@ IconButton {
         barScreen: btn.screen
         anchorItem: btn
         contentWidth: Theme.px(360)
-        onWantedChanged: Network.scan(wanted)
 
         ColumnLayout {
             width: parent.width
@@ -74,13 +73,13 @@ IconButton {
                     width: parent.width
                     spacing: Theme.px(2)
                     Repeater {
-                        model: Network.networks.filter(n => n.name)
+                        model: Network.shown
                         WifiRow { required property var modelData; network: modelData; Layout.fillWidth: true }
                     }
                 }
             }
             Txt {
-                visible: Network.wifi !== null && Network.wifiOn && Network.networks.length === 0
+                visible: Network.wifi !== null && Network.wifiOn && Network.shown.length === 0
                 text: "Scanning…"
                 color: Theme.muted
                 font.pixelSize: Theme.fontSm
@@ -92,17 +91,18 @@ IconButton {
         id: row
         property var network
         property bool asking: false
+        visible: !!network
         spacing: Theme.px(4)
 
         ListRow {
             Layout.fillWidth: true
-            icon: "wifi-" + Network.bars(row.network.signalStrength)
-            title: row.network.name
-            subtitle: row.network.connected ? "Connected" : row.network.stateChanging ? "Connecting…" : row.network.known ? "Saved" : Network.secured(row.network) ? "Secured" : "Open"
-            selected: row.network.connected
+            icon: "wifi-" + Network.bars(row.network?.signalStrength)
+            title: row.network?.name ?? ""
+            subtitle: row.network?.connected ? "Connected" : row.network?.stateChanging ? "Connecting…" : row.network?.known ? "Saved" : Network.secured(row.network) ? "Secured" : "Open"
+            selected: !!row.network?.connected
             onClicked: {
-                if (row.network.connected) return;
-                if (row.network.known || !Network.secured(row.network)) row.network.connect();
+                if (row.network?.connected) return;
+                if (row.network?.known || !Network.secured(row.network)) row.network?.connect();
                 else row.asking = !row.asking;
             }
             Icon {
@@ -113,18 +113,18 @@ IconButton {
                 anchors.verticalCenter: parent.verticalCenter
             }
             IconButton {
-                visible: row.network.connected
+                visible: !!row.network?.connected
                 icon: "x"
                 iconSize: Theme.px(14)
                 implicitHeight: Theme.px(26)
-                onClicked: row.network.disconnect()
+                onClicked: row.network?.disconnect()
             }
             IconButton {
-                visible: row.network.known && !row.network.connected
+                visible: !!row.network?.known && !row.network?.connected
                 icon: "trash"
                 iconSize: Theme.px(14)
                 implicitHeight: Theme.px(26)
-                onClicked: row.network.forget()
+                onClicked: row.network?.forget()
             }
         }
         Connections {
@@ -144,7 +144,7 @@ IconButton {
                 color: Theme.text
                 font.family: Theme.font
                 background: Rectangle { radius: Theme.radiusSm; color: Theme.card; border.color: psk.activeFocus ? Theme.accent : Theme.line }
-                onAccepted: { row.network.connectWithPsk(text); text = ""; row.asking = false; }
+                onAccepted: { row.network?.connectWithPsk(text); text = ""; row.asking = false; }
             }
             IconButton {
                 icon: "check"
