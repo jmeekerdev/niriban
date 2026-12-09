@@ -21,6 +21,7 @@ import (
 	"github.com/jmeekerdev/niriban/internal/event"
 	"github.com/jmeekerdev/niriban/internal/ingest"
 	"github.com/jmeekerdev/niriban/internal/live"
+	"github.com/jmeekerdev/niriban/internal/niriws"
 	"github.com/jmeekerdev/niriban/internal/store"
 )
 
@@ -107,6 +108,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 	if d.NiriSocket != "" {
 		c := &niri.Collector{Socket: d.NiriSocket, Debounce: d.Config.TitleDebounce.Duration, Log: d.Log}
+		if d.Config.Jira.RemoveEmptyWorkspaces {
+			c.OnState = d.tidyWorkspaces()
+		}
 		spawn(func() { c.Run(ctx, events) })
 	} else {
 		d.Log.Warn("NIRI_SOCKET not set; window focus will not be recorded")
@@ -139,6 +143,23 @@ func (d *Daemon) Run(ctx context.Context) error {
 	<-writerDone
 	d.Log.Info("niriban daemon stopped")
 	return nil
+}
+
+// tidyWorkspaces drops the name of a ticket workspace once its last window closes, so Niri removes it.
+func (d *Daemon) tidyWorkspaces() func(*niri.Tracker) {
+	var td niriws.Tidier
+	req := niriws.SocketAt(d.NiriSocket)
+	return func(tr *niri.Tracker) {
+		for _, name := range td.Emptied(tr.Workspaces(), tr.WindowsOn) {
+			go func() { // off the event loop: a request waits for Niri's reply
+				if err := niriws.Close(req, name); err != nil {
+					d.Log.Warn("could not remove empty workspace", "name", name, "err", err)
+					return
+				}
+				d.Log.Info("removed empty ticket workspace", "name", name)
+			}()
+		}
+	}
 }
 
 func (d *Daemon) listenShared() *net.UnixListener {

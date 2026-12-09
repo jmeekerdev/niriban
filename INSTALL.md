@@ -313,6 +313,12 @@ niriban jira open OPS-12               # the ticket's workspace (see below)
 niriban jira close OPS-12              # unname it; Niri removes it once its windows are gone
 ```
 
+Niri keeps a named workspace even when it's empty. So when the last window on a ticket's
+workspace closes (or moves away), the daemon removes the name, and Niri drops the workspace
+once you leave it. A new ticket workspace is left alone until its first window opens. Only
+workspaces named like a ticket key are touched; set `remove_empty_workspaces = false` under
+`[jira]` to keep them.
+
 `jira open` creates `<workspace_root>/OPS-12`, names your focused monitor's empty workspace
 `OPS-12`, switches to it and runs each `launch` command there. If the workspace already
 exists, it switches to it and reopens what you closed: every `launch` command if the workspace
@@ -426,6 +432,7 @@ jira_projects        = []                  # e.g. ["OPS"]; empty accepts any KEY
 issue_type           = "Task"
 workspace_root       = "~/work"
 worklog_round_minutes = 15                 # worklogs round each ticket's day to the nearest this
+remove_empty_workspaces = true             # drop a ticket workspace once its last window closes
 ```
 
 ### Label rules

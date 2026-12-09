@@ -68,3 +68,27 @@ func TestCollectorEmitsLifecycleAndFocus(t *testing.T) {
 		}
 	}
 }
+
+func TestCollectorReportsStateAfterEachChange(t *testing.T) {
+	sock := fakeNiri(t,
+		`{"WorkspacesChanged":{"workspaces":[{"id":1,"idx":1,"name":"OPS-1"}]}}`,
+		`{"WindowsChanged":{"windows":[{"id":3,"workspace_id":1}]}}`,
+		`{"WindowClosed":{"id":3}}`,
+	)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	counts := make(chan int, 10)
+	c := &Collector{Socket: sock, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), UIDOf: func(int) int { return 0 },
+		OnState: func(tr *Tracker) { counts <- tr.WindowsOn(1) }}
+	go c.Run(ctx, make(chan event.Event, 10))
+	for _, want := range []int{1, 0} {
+		select {
+		case got := <-counts:
+			if got != want {
+				t.Fatalf("windows on OPS-1: got %d want %d", got, want)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out")
+		}
+	}
+}

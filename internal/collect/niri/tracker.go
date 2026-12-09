@@ -2,8 +2,10 @@
 package niri
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 // Window mirrors the fields niriban uses from Niri's Window object.
@@ -143,6 +145,27 @@ func (t *Tracker) setFocus(id *uint64) {
 	}
 	v := *id
 	t.focused = &v
+}
+
+// Workspaces lists the known workspaces by id.
+func (t *Tracker) Workspaces() []Workspace {
+	out := make([]Workspace, 0, len(t.workspaces))
+	for _, w := range t.workspaces {
+		out = append(out, w)
+	}
+	slices.SortFunc(out, func(a, b Workspace) int { return cmp.Compare(a.ID, b.ID) })
+	return out
+}
+
+// WindowsOn counts the windows on a workspace.
+func (t *Tracker) WindowsOn(id uint64) int {
+	n := 0
+	for _, w := range t.windows {
+		if w.WorkspaceID != nil && *w.WorkspaceID == id {
+			n++
+		}
+	}
+	return n
 }
 
 // Ready reports whether the initial window list has arrived, so focus is meaningful.

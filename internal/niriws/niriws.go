@@ -21,7 +21,12 @@ func Socket() (Requester, error) {
 	if path == "" {
 		return nil, errors.New("NIRI_SOCKET is not set: run this inside a niri session")
 	}
-	return func(req, out any) error { return niri.Request(context.Background(), path, req, out) }, nil
+	return SocketAt(path), nil
+}
+
+// SocketAt talks to the Niri instance listening on path.
+func SocketAt(path string) Requester {
+	return func(req, out any) error { return niri.Request(context.Background(), path, req, out) }
 }
 
 type workspace struct {

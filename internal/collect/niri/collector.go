@@ -17,6 +17,7 @@ type Collector struct {
 	Log      *slog.Logger
 	UIDOf    func(pid int) int
 	Now      func() time.Time
+	OnState  func(*Tracker) // called after each event once windows are known; must not block
 }
 
 // Run streams events into out until ctx ends.
@@ -72,6 +73,9 @@ func (c *Collector) session(ctx context.Context, out chan<- event.Event) error {
 			}
 			if !tr.Ready() {
 				continue
+			}
+			if c.OnState != nil {
+				c.OnState(tr)
 			}
 			if f, ok := deb.Observe(tr.Focused(), c.Now()); ok {
 				out <- c.focusEvent(f)

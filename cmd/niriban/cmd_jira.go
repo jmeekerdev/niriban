@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"text/tabwriter"
 
@@ -57,8 +56,6 @@ func runJira(args []string) error {
 	return jiraRun(&jiraDeps{cfg: j, api: api, niri: niriws.Socket, out: os.Stdout, state: state}, args)
 }
 
-var issueKey = regexp.MustCompile(`^[A-Z][A-Z0-9_]+-[1-9][0-9]*$`)
-
 func jiraRun(d *jiraDeps, args []string) error {
 	if len(args) == 0 {
 		return errors.New(jiraUsage)
@@ -86,7 +83,7 @@ func jiraRun(d *jiraDeps, args []string) error {
 		return jiraQuery(d, args[0], text, *project, *typ, *asJSON)
 	case "open", "close":
 		key := strings.ToUpper(text)
-		if !issueKey.MatchString(key) {
+		if !niriws.IsTicket(key) {
 			return fmt.Errorf("jira %s: %q is not a ticket key", args[0], text)
 		}
 		req, err := d.niri()

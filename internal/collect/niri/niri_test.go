@@ -108,3 +108,19 @@ func TestDebouncer(t *testing.T) {
 		t.Fatal("repeated nil emitted")
 	}
 }
+
+func TestTrackerCountsWindowsPerWorkspace(t *testing.T) {
+	tr := NewTracker()
+	apply(t, tr,
+		`{"WorkspacesChanged":{"workspaces":[{"id":1,"idx":1,"name":"OPS-1"},{"id":2,"idx":2,"name":null}]}}`,
+		`{"WindowsChanged":{"windows":[{"id":10,"workspace_id":1},{"id":11,"workspace_id":1}]}}`,
+		`{"WindowOpenedOrChanged":{"window":{"id":11,"workspace_id":2}}}`,
+		`{"WindowClosed":{"id":10}}`,
+	)
+	if tr.WindowsOn(1) != 0 || tr.WindowsOn(2) != 1 {
+		t.Fatalf("counts %d %d", tr.WindowsOn(1), tr.WindowsOn(2))
+	}
+	if ws := tr.Workspaces(); len(ws) != 2 || ws[0].ID != 1 || *ws[0].Name != "OPS-1" {
+		t.Fatalf("workspaces %+v", ws)
+	}
+}
