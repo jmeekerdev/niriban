@@ -34,14 +34,14 @@ type obj = map[string]any
 
 func action(name string, args obj) obj { return obj{"Action": obj{name: args}} }
 
-// Open focuses the workspace named key, or names the focused output's empty workspace after it,
-// focuses it and spawns launch there.
+// Open focuses the workspace named key, or names the focused output's empty workspace after it.
+// It spawns launch there unless the ticket's workspace already has windows.
 func Open(req Requester, key string, launch [][]string) error {
 	ws, err := list(req)
 	if err != nil {
 		return err
 	}
-	if named(ws, key) == nil {
+	if w := named(ws, key); w == nil {
 		idx, err := emptyOnFocusedOutput(ws)
 		if err != nil {
 			return err
@@ -49,7 +49,7 @@ func Open(req Requester, key string, launch [][]string) error {
 		if err := req(action("SetWorkspaceName", obj{"name": key, "workspace": obj{"Index": idx}}), nil); err != nil {
 			return err
 		}
-	} else {
+	} else if w.ActiveWindow != nil {
 		launch = nil
 	}
 	if err := req(action("FocusWorkspace", obj{"reference": obj{"Name": key}}), nil); err != nil {

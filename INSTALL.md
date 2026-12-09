@@ -307,7 +307,7 @@ niriban jira close OPS-12              # unname it; Niri removes it once its win
 
 `jira open` creates `<workspace_root>/OPS-12`, names your focused monitor's empty workspace
 `OPS-12`, switches to it and runs each `launch` command there. If the workspace already
-exists, it just switches to it. Every window on a workspace named after a ticket counts
+exists, it switches to it, and runs `launch` again only if you have closed all its windows. Every window on a workspace named after a ticket counts
 toward that ticket, whatever it shows, though meetings and your own timers still win.
 
 `launch` is a list of commands, with `{key}`, `{url}`, `{dir}` and `{ai_user}` filled in.

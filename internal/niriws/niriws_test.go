@@ -79,3 +79,19 @@ func TestSocketNeedsNiriSession(t *testing.T) {
 		t.Fatal("no error without NIRI_SOCKET")
 	}
 }
+
+func TestOpenRelaunchesAnEmptyTicketWorkspace(t *testing.T) {
+	var calls []string
+	ws := `[{"id":1,"idx":1,"name":null,"output":"eDP-1","is_focused":true,"active_window_id":8},
+	 {"id":3,"idx":2,"name":"OPS-12","output":"eDP-1","is_focused":false,"active_window_id":null}]`
+	if err := Open(fakeNiri(ws, &calls), "OPS-12", [][]string{{"xdg-open", "u"}}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`{"Action":{"FocusWorkspace":{"reference":{"Name":"OPS-12"}}}}`,
+		`{"Action":{"Spawn":{"command":["xdg-open","u"]}}}`,
+	}
+	if !reflect.DeepEqual(calls, want) {
+		t.Fatalf("calls %q", calls)
+	}
+}
