@@ -12,7 +12,9 @@ live work tracking. It replaces a general-purpose shell such as Noctalia:
   - **Today**: what's being credited now, a goal ring, the day as a coloured
     strip, where the time went, tasks, recent work and time by user. **Track time**
     starts your own timer (say, a meeting on another device) or adds an earlier
-    span; click a recent row to relabel it or stop it counting.
+    span, optionally as a new Jira ticket; click a recent row to relabel it or stop it counting.
+    With Jira configured, a **Jira** card lists your tickets, searches the rest and files new
+    ones; each ticket can open a workspace of its own or start a timer.
   - **System**: Wi-Fi, Ethernet, do not disturb, stay awake, theme, lock, sliders,
     media, power profile, notification history and a calendar.
 - **Reminders**: a break nudge after long stretches, a nudge when you've worked
@@ -115,7 +117,7 @@ binds {
 }
 ```
 
-Other functions: `drawer`, `trackStop`, `dnd`, `reload`, `closeAll`, `theme <Name>`,
+Other functions: `drawer`, `trackStop`, `jiraOpen <KEY>`, `dnd`, `reload`, `closeAll`, `theme <Name>`,
 `notify <summary> <body>`. `niriban-shell ipc show` lists them all.
 
 `loginctl lock-session` also locks, and the shell locks before the system sleeps.
@@ -127,7 +129,8 @@ Open them from the gear in the sidebar, by right-clicking the launcher orb, or w
 which you can also edit by hand; the shell reloads it as it changes. The keys are
 listed in `services/Settings.qml`. The clock takes `timeFormat` and `dateFormat`
 as Qt patterns (e.g. `"hh:mm"`, `"dddd d MMM"`) besides the presets in the panel;
-`weekStart` is 0 for Sunday or 1 for Monday. Timed reminders look like this:
+`weekStart` is 0 for Sunday or 1 for Monday. `jiraProject` overrides `default_project` from
+`config.toml` for tickets made in the shell. Timed reminders look like this:
 
 ```json
 "timedReminders": [{ "at": "09:45", "text": "Standup", "days": [1, 2, 3, 4, 5], "action": "today" }]

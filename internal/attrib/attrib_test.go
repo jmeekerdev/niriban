@@ -431,3 +431,23 @@ func TestManualEntryLoggedAfterTheDay(t *testing.T) {
 		"09:04:00-09:10:00 Terminal ?",
 	)
 }
+
+// Every window on a workspace named after a ticket counts toward it, even one showing another key.
+func TestTicketWorkspaceCreditsItsTicket(t *testing.T) {
+	onWs := func(hms string, e event.Event) event.Event {
+		e.Data["workspace_name"] = "OPS-12"
+		return e
+	}
+	evs := log("09:00:00", "09:15:00",
+		onWs("09:00:00", terminal("09:00:00")),
+		tabEv("09:05:00", "tab", 8, "https://acme.atlassian.net/browse/OPS-7", "[OPS-7] Backups - Jira", false),
+		onWs("09:05:01", brave("09:05:01", "[OPS-7] Backups - Jira")),
+		terminal("09:10:00"),
+	)
+	got := Build(evs, at("09:00:00"), at("09:15:00"), opts(t, nil))
+	check(t, got,
+		"09:00:00-09:05:01 Terminal [OPS-12] ?",
+		"09:05:01-09:10:00 Jira OPS-7 [OPS-12]",
+		"09:10:00-09:15:00 Terminal ?",
+	)
+}

@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -48,5 +49,22 @@ func TestDoctorReportsMissingPiecesAndLastSeen(t *testing.T) {
 	}
 	if !shell || !browser {
 		t.Fatalf("last seen: %+v", byName["last seen"])
+	}
+}
+
+func TestDoctorChecksJiraTokenOnlyWhenConfigured(t *testing.T) {
+	cfg := config.Default()
+	var got []Result
+	add := func(l Level, name, format string, args ...any) {
+		got = append(got, Result{l, name, fmt.Sprintf(format, args...)})
+	}
+	checkJira(Env{Config: cfg}, add)
+	if len(got) != 0 {
+		t.Fatalf("unconfigured: %+v", got)
+	}
+	cfg.Jira.URL, cfg.Jira.Email, cfg.Jira.TokenFile = "https://acme.atlassian.net", "me@acme.test", filepath.Join(t.TempDir(), "missing")
+	checkJira(Env{Config: cfg}, add)
+	if len(got) != 1 || got[0].Level != Fail {
+		t.Fatalf("missing token: %+v", got)
 	}
 }

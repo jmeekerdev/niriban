@@ -1,6 +1,7 @@
 package attrib
 
 import (
+	"cmp"
 	"maps"
 	"path"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 
 type focus struct {
 	appID, title string
+	workspace    string // niri workspace name; a ticket key credits everything on it
 	window, pid  int64
 	uid          int
 }
@@ -55,7 +57,7 @@ func (w *world) apply(e event.Event) {
 	d := e.Data
 	switch e.Source + "." + e.Kind {
 	case "niri.focus":
-		w.focus = &focus{appID: str(d, "app_id"), title: str(d, "title"), window: num(d, "window_id"), pid: num(d, "pid"), uid: e.UID}
+		w.focus = &focus{appID: str(d, "app_id"), title: str(d, "title"), workspace: str(d, "workspace_name"), window: num(d, "window_id"), pid: num(d, "pid"), uid: e.UID}
 	case "niri.unfocus":
 		w.focus = nil
 	case "pipewire.capture":
@@ -210,7 +212,7 @@ func (w *world) context() Context {
 		c.Label = cmpOr(r.Label, c.Label)
 		c.Task = cmpOr(r.Task, c.Task)
 	}
-	c.Task = cmpOr(c.Task, w.opt.jira.find(subj.URL+" "+subj.Title))
+	c.Task = cmp.Or(ticketWorkspace(f.workspace), c.Task, w.opt.jira.find(subj.URL+" "+subj.Title))
 	if c.User = w.opt.otherUser(uid); c.User != "" {
 		c.Label += " (" + c.User + ")"
 	}
@@ -322,4 +324,12 @@ func ints(d map[string]any, k string) []int64 {
 		}
 	}
 	return out
+}
+
+// ticketWorkspace returns the key a workspace is named after ("OPS-12"), or "".
+func ticketWorkspace(name string) string {
+	if k := anyJira.find(name); k == name {
+		return k
+	}
+	return ""
 }

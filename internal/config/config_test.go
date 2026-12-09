@@ -152,3 +152,73 @@ func TestPipewireArgvUsesPackagedBinary(t *testing.T) {
 		t.Fatalf("custom command was replaced: %q", got)
 	}
 }
+
+func TestJiraSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "c.toml")
+	os.WriteFile(path, []byte(`[jira]
+url = "https://acme.atlassian.net/"
+email = "me@acme.test"
+token_file = "/run/secrets/jira"
+default_project = "OPS"
+`), 0o600)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := cfg.Jira
+	if !j.Enabled() || j.URL != "https://acme.atlassian.net/" || j.DefaultProject != "OPS" || j.IssueType != "Task" || len(j.Launch) != 3 {
+		t.Fatalf("unexpected: %+v", j)
+	}
+	if Default().Jira.Enabled() {
+		t.Fatal("jira enabled by default")
+	}
+}
+
+func TestValidateJira(t *testing.T) {
+	for name, mod := range map[string]func(*Jira){
+		"http url":     func(j *Jira) { j.URL = "http://acme.atlassian.net" },
+		"no email":     func(j *Jira) { j.Email = "" },
+		"no token":     func(j *Jira) { j.TokenFile = "" },
+		"no root":      func(j *Jira) { j.WorkspaceRoot = "" },
+		"empty launch": func(j *Jira) { j.Launch = [][]string{{}} },
+		"bad project":  func(j *Jira) { j.DefaultProject = "ops" },
+	} {
+		c := Default()
+		c.Jira.URL, c.Jira.Email, c.Jira.TokenFile = "https://acme.atlassian.net", "me@acme.test", "/t"
+		mod(&c.Jira)
+		if c.Validate() == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}
+
+func TestJiraTokenIsTrimmedAndMustExist(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "tok"), []byte("abc\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "empty"), []byte("\n"), 0o600)
+	if tok, err := (Jira{TokenFile: filepath.Join(dir, "tok")}).Token(); err != nil || tok != "abc" {
+		t.Fatalf("token %q %v", tok, err)
+	}
+	for _, f := range []string{"empty", "missing"} {
+		if _, err := (Jira{TokenFile: filepath.Join(dir, f)}).Token(); err == nil {
+			t.Errorf("%s token accepted", f)
+		}
+	}
+}
+
+func TestJiraCommandsFillPlaceholders(t *testing.T) {
+	t.Setenv("HOME", "/home/me")
+	j := Default().Jira
+	if d := j.TicketDir("OPS-12"); d != "/home/me/work/OPS-12" {
+		t.Fatalf("dir %q", d)
+	}
+	cmds := j.Commands("OPS-12", "https://x/browse/OPS-12")
+	if len(cmds) != 2 || cmds[0][1] != "https://x/browse/OPS-12" || cmds[1][2] != "/home/me/work/OPS-12" {
+		t.Fatalf("without ai_user: %q", cmds)
+	}
+	j.AIUser = "ai"
+	cmds = j.Commands("OPS-12", "u")
+	if len(cmds) != 3 || cmds[2][6] != "ai" || cmds[2][10] != `cd '/home/me/work/OPS-12' && exec "$SHELL" -l` {
+		t.Fatalf("with ai_user: %q", cmds)
+	}
+}

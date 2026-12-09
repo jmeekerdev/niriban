@@ -19,16 +19,17 @@ ColumnLayout {
     function field(t) { return t.trim(); }
     function submit(ignore) {
         const f = { label: field(label.text), task: field(task.text), meeting: meeting.checked, ignore: ignore };
+        const ticket = newTicket.visible && newTicket.checked && !ignore;
+        if (ticket && !f.label) return error = "Give the ticket a summary";
         if (!ignore && !f.label && !f.task) return error = "Give it a label or a task";
-        if (!earlier) {
-            Niriban.track(T.startArgs(f));
-            return done();
+        if (earlier) {
+            const day = editing ? new Date(segment.start) : new Date();
+            f.from = T.resolveTime(from.text, segment?.start, day);
+            f.to = T.resolveTime(to.text, segment?.end, day);
+            if (!f.from || !f.to) return error = "Times look like 13:05 or 1:05 pm";
         }
-        const day = editing ? new Date(segment.start) : new Date();
-        f.from = T.resolveTime(from.text, segment?.start, day);
-        f.to = T.resolveTime(to.text, segment?.end, day);
-        if (!f.from || !f.to) return error = "Times look like 13:05 or 1:05 pm";
-        Niriban.track(T.addArgs(f));
+        if (ticket) Jira.create(f.label, { track: f });   // tracked once Jira gives the ticket its key
+        else Niriban.track(earlier ? T.addArgs(f) : T.startArgs(f));
         done();
     }
 
@@ -53,10 +54,22 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         spacing: Theme.px(8)
-        Input { id: task; Layout.preferredWidth: Theme.px(120); placeholderText: "Task"; font.family: Theme.mono }
+        Input { id: task; Layout.preferredWidth: Theme.px(120); placeholderText: "Task"; font.family: Theme.mono; enabled: !(newTicket.visible && newTicket.checked) }
         Item { Layout.fillWidth: true }
         Txt { text: "Meeting"; font.pixelSize: Theme.fontSm; color: Theme.subtext }
         Toggle { id: meeting; onToggled: v => checked = v }
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        visible: Jira.enabled && !root.editing && task.text.trim() === ""
+        spacing: Theme.px(8)
+        Txt {
+            Layout.fillWidth: true
+            text: "New Jira ticket" + (Jira.project ? " in " + Jira.project : "")
+            font.pixelSize: Theme.fontSm
+            color: Theme.subtext
+        }
+        Toggle { id: newTicket; onToggled: v => checked = v }
     }
     RowLayout {
         Layout.fillWidth: true
@@ -70,7 +83,7 @@ ColumnLayout {
     Txt {
         Layout.fillWidth: true
         visible: text !== ""
-        text: root.error || Niriban.trackError
+        text: root.error || Niriban.trackError || Jira.error
         color: Theme.bad
         font.pixelSize: Theme.fontXs
         wrapMode: Text.Wrap

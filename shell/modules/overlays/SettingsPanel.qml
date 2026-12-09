@@ -117,6 +117,31 @@ Overlay {
                         }
 
                         Group {
+                            title: "Jira"
+                            Txt {
+                                Layout.fillWidth: true
+                                visible: !Jira.enabled
+                                text: "Set [jira] url, email and token_file in ~/.config/niriban/config.toml to use Jira."
+                                color: Theme.muted
+                                font.pixelSize: Theme.fontSm
+                                wrapMode: Text.Wrap
+                            }
+                            Row2 {
+                                label: "Project for new tickets"
+                                TextField {
+                                    Layout.preferredWidth: Theme.px(120)
+                                    placeholderText: Jira.configProject || "OPS"
+                                    text: root.s.jiraProject
+                                    color: Theme.text
+                                    placeholderTextColor: Theme.muted
+                                    font.family: Theme.mono
+                                    background: Rectangle { radius: Theme.radiusSm; color: Theme.card; border.color: parent.activeFocus ? Theme.accent : Theme.line }
+                                    onEditingFinished: root.s.jiraProject = text.trim().toUpperCase()
+                                }
+                            }
+                        }
+
+                        Group {
                             title: "Session and displays"
                             Row2 { label: "Lock when idle"; Stepper { value: root.s.lockAfterMin; step: 1; max: 120; suffix: "m"; zeroText: "Never"; onChanged: v => root.s.lockAfterMin = v } }
                             Row2 { label: "Suspend when idle"; Stepper { value: root.s.suspendAfterMin; step: 5; max: 240; suffix: "m"; zeroText: "Never"; onChanged: v => root.s.suspendAfterMin = v } }

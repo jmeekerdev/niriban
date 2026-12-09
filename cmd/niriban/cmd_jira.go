@@ -1,0 +1,139 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/jmeekerdev/niriban/internal/config"
+	"github.com/jmeekerdev/niriban/internal/jira"
+	"github.com/jmeekerdev/niriban/internal/niriws"
+)
+
+const jiraUsage = `usage:
+  niriban jira status                                   is Jira configured, and its default project
+  niriban jira mine [-json]                             your open tickets
+  niriban jira search [-json] TEXT|KEY                  open tickets not assigned to you, or one by key
+  niriban jira create [-project P] [-type T] [-json] SUMMARY...   a new ticket assigned to you
+  niriban jira open KEY                                 a workspace named KEY running jira.launch in <workspace_root>/KEY
+  niriban jira close KEY                                drop the workspace's name`
+
+type jiraAPI interface {
+	Mine() ([]jira.Issue, error)
+	Search(q string) ([]jira.Issue, error)
+	Create(project, issueType, summary string) (jira.Issue, error)
+	Browse(key string) string
+}
+
+type jiraDeps struct {
+	cfg  config.Jira
+	api  func() (jiraAPI, error)
+	niri niriws.Runner
+	out  io.Writer
+}
+
+func runJira(args []string) error {
+	cfg, err := config.Load(config.DefaultPaths().ConfigFile())
+	if err != nil {
+		return err
+	}
+	j := cfg.Jira
+	api := func() (jiraAPI, error) {
+		tok, err := j.Token()
+		if err != nil {
+			return nil, err
+		}
+		return jira.New(j.URL, j.Email, tok), nil
+	}
+	return jiraRun(&jiraDeps{cfg: j, api: api, niri: niriws.Niri, out: os.Stdout}, args)
+}
+
+var issueKey = regexp.MustCompile(`^[A-Z][A-Z0-9_]+-[1-9][0-9]*$`)
+
+func jiraRun(d *jiraDeps, args []string) error {
+	if len(args) == 0 {
+		return errors.New(jiraUsage)
+	}
+	fs := flag.NewFlagSet("jira "+args[0], flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	asJSON := fs.Bool("json", false, "print JSON")
+	project := fs.String("project", d.cfg.DefaultProject, "project key (create)")
+	typ := fs.String("type", d.cfg.IssueType, "issue type (create)")
+	if err := fs.Parse(args[1:]); err != nil {
+		return fmt.Errorf("%w\n%s", err, jiraUsage)
+	}
+	text := strings.Join(fs.Args(), " ")
+	if args[0] == "status" {
+		return json.NewEncoder(d.out).Encode(struct {
+			Enabled        bool   `json:"enabled"`
+			DefaultProject string `json:"default_project"`
+		}{d.cfg.Enabled(), d.cfg.DefaultProject})
+	}
+	if !d.cfg.Enabled() {
+		return errors.New("jira is not configured: set [jira] url, email and token_file in config.toml")
+	}
+	switch args[0] {
+	case "mine", "search", "create":
+		return jiraQuery(d, args[0], text, *project, *typ, *asJSON)
+	case "open", "close":
+		key := strings.ToUpper(text)
+		if !issueKey.MatchString(key) {
+			return fmt.Errorf("jira %s: %q is not a ticket key", args[0], text)
+		}
+		if args[0] == "close" {
+			return niriws.Close(d.niri, key)
+		}
+		api, err := d.api()
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(d.cfg.TicketDir(key), 0o775); err != nil {
+			return err
+		}
+		return niriws.Open(d.niri, key, d.cfg.Commands(key, api.Browse(key)))
+	}
+	return fmt.Errorf("unknown jira command %q\n%s", args[0], jiraUsage)
+}
+
+func jiraQuery(d *jiraDeps, cmd, text, project, typ string, asJSON bool) error {
+	if cmd != "mine" && text == "" {
+		return fmt.Errorf("jira %s: give the text", cmd)
+	}
+	if cmd == "create" && project == "" {
+		return errors.New("jira create: give -project or set jira.default_project")
+	}
+	api, err := d.api()
+	if err != nil {
+		return err
+	}
+	var issues []jira.Issue
+	switch cmd {
+	case "mine":
+		issues, err = api.Mine()
+	case "search":
+		issues, err = api.Search(text)
+	case "create":
+		var i jira.Issue
+		if i, err = api.Create(strings.ToUpper(project), typ, text); err == nil && asJSON {
+			return json.NewEncoder(d.out).Encode(i)
+		}
+		issues = []jira.Issue{i}
+	}
+	if err != nil {
+		return err
+	}
+	if asJSON {
+		return json.NewEncoder(d.out).Encode(issues)
+	}
+	tw := tabwriter.NewWriter(d.out, 0, 4, 2, ' ', 0)
+	for _, i := range issues {
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", i.Key, i.Status, i.Summary)
+	}
+	return tw.Flush()
+}

@@ -7,8 +7,10 @@ import (
 	"io/fs"
 	"net"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -32,6 +34,83 @@ type Config struct {
 	TerminalApps      []string `toml:"terminal_app_ids"`
 	JiraProjects      []string `toml:"jira_projects"`
 	Rules             []Rule   `toml:"rules"`
+	Jira              Jira     `toml:"jira"`
+}
+
+// Jira connects to a Jira Cloud site; it is off until url is set.
+type Jira struct {
+	URL            string     `toml:"url"`
+	Email          string     `toml:"email"`
+	TokenFile      string     `toml:"token_file"`      // holds an Atlassian API token
+	DefaultProject string     `toml:"default_project"` // for tickets niriban creates
+	IssueType      string     `toml:"issue_type"`
+	WorkspaceRoot  string     `toml:"workspace_root"` // each ticket's folder is <root>/<KEY>
+	AIUser         string     `toml:"ai_user"`        // fills {ai_user}; launch entries using it are skipped when empty
+	Launch         [][]string `toml:"launch"`         // run on a ticket's new workspace, with {key} {url} {dir} {ai_user}
+}
+
+// TicketDir is the ticket's folder under workspace_root; a leading ~/ means the home directory.
+func (j Jira) TicketDir(key string) string { return filepath.Join(home(j.WorkspaceRoot), key) }
+
+// Commands fills the launch placeholders for one ticket.
+func (j Jira) Commands(key, url string) [][]string {
+	r := strings.NewReplacer("{key}", key, "{url}", url, "{dir}", j.TicketDir(key), "{ai_user}", j.AIUser)
+	var out [][]string
+	for _, argv := range j.Launch {
+		if j.AIUser == "" && slices.ContainsFunc(argv, func(a string) bool { return strings.Contains(a, "{ai_user}") }) {
+			continue
+		}
+		cmd := make([]string, len(argv))
+		for i, a := range argv {
+			cmd[i] = r.Replace(a)
+		}
+		out = append(out, cmd)
+	}
+	return out
+}
+
+func home(path string) string {
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		h, _ := os.UserHomeDir()
+		return filepath.Join(h, rest)
+	}
+	return path
+}
+
+// Enabled reports whether a Jira site is configured.
+func (j Jira) Enabled() bool { return j.URL != "" }
+
+// Token reads the API token from token_file; a leading ~/ means the home directory.
+func (j Jira) Token() (string, error) {
+	path := home(j.TokenFile)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("jira token: %w", err)
+	}
+	if tok := strings.TrimSpace(string(b)); tok != "" {
+		return tok, nil
+	}
+	return "", fmt.Errorf("jira token: %s is empty", path)
+}
+
+var jiraProject = regexp.MustCompile(`^[A-Z][A-Z0-9_]+$`)
+
+func (j Jira) validate() error {
+	switch {
+	case !j.Enabled():
+		return nil
+	case !strings.HasPrefix(j.URL, "https://"):
+		return errors.New("jira.url must start with https://")
+	case j.Email == "" || j.TokenFile == "":
+		return errors.New("jira needs email and token_file")
+	case j.WorkspaceRoot == "":
+		return errors.New("jira.workspace_root must not be empty")
+	case slices.ContainsFunc(j.Launch, func(a []string) bool { return len(a) == 0 }):
+		return errors.New("jira.launch entries must not be empty")
+	case j.DefaultProject != "" && !jiraProject.MatchString(j.DefaultProject):
+		return fmt.Errorf("jira.default_project must be a project key like OPS, got %q", j.DefaultProject)
+	}
+	return nil
 }
 
 // Rule relabels or ignores matching windows/tabs; patterns are regexes and all given ones must match.
@@ -90,6 +169,11 @@ func Default() Config {
 		BrowserApps:       []string{"brave", "chromium", "google-chrome", "chrome-", "microsoft-edge", "vivaldi", "firefox"},
 		TerminalApps: []string{"foot", "kitty", "Alacritty", "org.wezfurlong.wezterm", "com.mitchellh.ghostty",
 			"org.gnome.Console", "org.gnome.Ptyxis", "konsole", "xterm"},
+		Jira: Jira{IssueType: "Task", WorkspaceRoot: "~/work", Launch: [][]string{
+			{"xdg-open", "{url}"},
+			{"alacritty", "--working-directory", "{dir}"},
+			{"alacritty", "--working-directory", "{dir}", "-e", "sudo", "-iu", "{ai_user}", "--", "sh", "-c", `cd '{dir}' && exec "$SHELL" -l`},
+		}},
 	}
 }
 
@@ -127,6 +211,9 @@ func (c Config) Validate() error {
 		if _, err := regexp.Compile(p); err != nil {
 			return fmt.Errorf("meeting_url_patterns: %w", err)
 		}
+	}
+	if err := c.Jira.validate(); err != nil {
+		return err
 	}
 	host, _, err := net.SplitHostPort(c.HTTPAddr)
 	if err != nil {

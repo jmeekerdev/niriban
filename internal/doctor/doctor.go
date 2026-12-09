@@ -61,6 +61,7 @@ func Run(ctx context.Context, env Env) []Result {
 	checkHTTP(ctx, env, add)
 	checkShared(env, add)
 	checkStore(ctx, env, add)
+	checkJira(env, add)
 	return out
 }
 
@@ -113,6 +114,18 @@ func checkIdle(ctx context.Context, env Env, add adder) {
 }
 
 // checkPipewire looks for pw-dump, which reveals a browser holding the mic during a call.
+func checkJira(env Env, add adder) {
+	j := env.Config.Jira
+	if !j.Enabled() {
+		return
+	}
+	if _, err := j.Token(); err != nil {
+		add(Fail, "jira", "%v", err)
+		return
+	}
+	add(OK, "jira", "%s as %s", j.URL, j.Email)
+}
+
 func checkPipewire(env Env, add adder) {
 	cmd := env.Config.PipewireArgv()
 	if len(cmd) == 0 {

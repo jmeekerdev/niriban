@@ -281,6 +281,58 @@ Work in another user's windows or shells, such as the agent user, is labelled wi
 user's name, e.g. `Claude Code: infra (ai)`. When such time exists, `today` adds a "By user"
 section. Times count focused time only; an agent working in the background is not credited.
 
+### Jira
+
+niriban can list, search and create Jira Cloud tickets, and give a ticket a workspace of its own.
+Make an API token at <https://id.atlassian.com/manage-profile/security/api-tokens>, store it
+in a file only you can read (or as a sops-nix/agenix secret), then add to `config.toml`:
+
+```toml
+[jira]
+url             = "https://acme.atlassian.net"
+email           = "you@acme.com"
+token_file      = "~/.config/niriban/jira-token"
+default_project = "OPS"                # tickets created from niriban go here
+workspace_root  = "~/work"             # each ticket gets a folder: ~/work/OPS-12
+ai_user         = "ai"                 # optional: also open a terminal as this user
+```
+
+```sh
+niriban jira mine                      # your open tickets
+niriban jira search backup jobs        # open tickets not assigned to you; a key like OPS-7 finds that one
+niriban jira create Rotate the keys    # a new ticket in default_project (-project to override), assigned to you
+niriban jira open OPS-12               # the ticket's workspace (see below)
+niriban jira close OPS-12              # unname it; Niri removes it once its windows are gone
+```
+
+`jira open` creates `<workspace_root>/OPS-12`, names your focused monitor's empty workspace
+`OPS-12`, switches to it and runs each `launch` command there. If the workspace already
+exists, it just switches to it. Every window on a workspace named after a ticket counts
+toward that ticket, whatever it shows, though meetings and your own timers still win.
+
+`launch` is a list of commands, with `{key}`, `{url}`, `{dir}` and `{ai_user}` filled in.
+Commands that use `{ai_user}` are skipped while `ai_user` is empty. The default is:
+
+```toml
+launch = [
+  ["xdg-open", "{url}"],
+  ["alacritty", "--working-directory", "{dir}"],
+  ["alacritty", "--working-directory", "{dir}", "-e", "sudo", "-iu", "{ai_user}", "--", "sh", "-c", "cd '{dir}' && exec \"$SHELL\" -l"],
+]
+```
+
+- **Browser:** `xdg-open` adds a tab to a browser that is already running, which may be on
+  another workspace. Name your browser instead so the ticket gets a window of its own, e.g.
+  `["brave", "--new-window", "{url}"]`.
+- **Terminal:** use your own terminal's working-directory flag: `foot -D {dir}`,
+  `kitty -d {dir}` or `ghostty --working-directory={dir}`.
+- **AI user:** the agent user needs access to the ticket folder. Keep `workspace_root` outside
+  your home directory, or grant access with a default ACL:
+  `setfacl -m u:ai:rwx,d:u:ai:rwx ~/work` (plus `setfacl -m u:ai:x ~`).
+
+`doctor` checks that the token file is readable. The shell's sidebar shows the same tickets,
+with buttons to open a ticket's workspace or start a timer on it.
+
 ### Live state
 
 The daemon streams what it is crediting right now as JSON lines on
@@ -330,6 +382,10 @@ browser_app_ids      = ["brave", "chromium", "google-chrome", "chrome-", "micros
 terminal_app_ids     = ["foot", "kitty", "Alacritty", "org.wezfurlong.wezterm", "com.mitchellh.ghostty",
                         "org.gnome.Console", "org.gnome.Ptyxis", "konsole", "xterm"]   # app_id prefixes
 jira_projects        = []                  # e.g. ["OPS"]; empty accepts any KEY-123 except common noise (UTF-8, SHA-256)
+
+[jira]                                     # off until url is set; see "Jira" above
+issue_type           = "Task"
+workspace_root       = "~/work"
 ```
 
 ### Label rules
