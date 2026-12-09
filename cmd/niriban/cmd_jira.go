@@ -34,7 +34,7 @@ type jiraAPI interface {
 type jiraDeps struct {
 	cfg  config.Jira
 	api  func() (jiraAPI, error)
-	niri niriws.Runner
+	niri func() (niriws.Requester, error)
 	out  io.Writer
 }
 
@@ -51,7 +51,7 @@ func runJira(args []string) error {
 		}
 		return jira.New(j.URL, j.Email, tok), nil
 	}
-	return jiraRun(&jiraDeps{cfg: j, api: api, niri: niriws.Niri, out: os.Stdout}, args)
+	return jiraRun(&jiraDeps{cfg: j, api: api, niri: niriws.Socket, out: os.Stdout}, args)
 }
 
 var issueKey = regexp.MustCompile(`^[A-Z][A-Z0-9_]+-[1-9][0-9]*$`)
@@ -86,8 +86,12 @@ func jiraRun(d *jiraDeps, args []string) error {
 		if !issueKey.MatchString(key) {
 			return fmt.Errorf("jira %s: %q is not a ticket key", args[0], text)
 		}
+		req, err := d.niri()
+		if err != nil {
+			return err
+		}
 		if args[0] == "close" {
-			return niriws.Close(d.niri, key)
+			return niriws.Close(req, key)
 		}
 		api, err := d.api()
 		if err != nil {
@@ -96,7 +100,7 @@ func jiraRun(d *jiraDeps, args []string) error {
 		if err := os.MkdirAll(d.cfg.TicketDir(key), 0o775); err != nil {
 			return err
 		}
-		return niriws.Open(d.niri, key, d.cfg.Commands(key, api.Browse(key)))
+		return niriws.Open(req, key, d.cfg.Commands(key, api.Browse(key)))
 	}
 	return fmt.Errorf("unknown jira command %q\n%s", args[0], jiraUsage)
 }

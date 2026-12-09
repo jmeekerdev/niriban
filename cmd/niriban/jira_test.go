@@ -11,6 +11,7 @@ import (
 
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/jira"
+	"github.com/jmeekerdev/niriban/internal/niriws"
 )
 
 type fakeJira struct{ created []string }
@@ -33,12 +34,15 @@ func jiraEnv() (*jiraDeps, *fakeJira, *bytes.Buffer, *[]string) {
 	cfg.URL, cfg.DefaultProject = "https://acme.atlassian.net", "OPS"
 	cfg.Launch = [][]string{{"brave", "--new-window", "{url}"}, {"foot", "-D", "{dir}"}}
 	d := &jiraDeps{cfg: cfg, api: func() (jiraAPI, error) { return api, nil }, out: out,
-		niri: func(args ...string) ([]byte, error) {
-			if strings.Join(args, " ") == "msg -j workspaces" {
-				return []byte(`[{"idx":1,"name":null,"output":"o","is_focused":true,"active_window_id":null}]`), nil
-			}
-			*calls = append(*calls, strings.Join(args, " "))
-			return nil, nil
+		niri: func() (niriws.Requester, error) {
+			return func(req, out any) error {
+				if req == "Workspaces" {
+					return json.Unmarshal([]byte(`{"Workspaces":[{"idx":1,"name":null,"output":"o","is_focused":true,"active_window_id":null}]}`), out)
+				}
+				b, _ := json.Marshal(req)
+				*calls = append(*calls, string(b))
+				return nil
+			}, nil
 		}}
 	return d, api, out, calls
 }
@@ -89,10 +93,10 @@ func TestJiraOpenStartsTheTicketWorkspace(t *testing.T) {
 		t.Fatalf("ticket dir: %v", err)
 	}
 	want := []string{
-		"msg action set-workspace-name --workspace 1 OPS-12",
-		"msg action focus-workspace OPS-12",
-		"msg action spawn -- brave --new-window https://acme.atlassian.net/browse/OPS-12",
-		"msg action spawn -- foot -D " + dir,
+		`{"Action":{"SetWorkspaceName":{"name":"OPS-12","workspace":{"Index":1}}}}`,
+		`{"Action":{"FocusWorkspace":{"reference":{"Name":"OPS-12"}}}}`,
+		`{"Action":{"Spawn":{"command":["brave","--new-window","https://acme.atlassian.net/browse/OPS-12"]}}}`,
+		`{"Action":{"Spawn":{"command":["foot","-D","` + dir + `"]}}}`,
 	}
 	if !slices.Equal(*calls, want) {
 		t.Fatalf("calls %q", *calls)

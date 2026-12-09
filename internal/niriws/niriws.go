@@ -1,25 +1,25 @@
-// Package niriws gives a ticket its own named Niri workspace, through `niri msg`.
+// Package niriws gives a ticket its own named Niri workspace, over Niri's IPC socket.
 package niriws
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
 	"fmt"
-	"os/exec"
-	"strconv"
+	"os"
+
+	"github.com/jmeekerdev/niriban/internal/collect/niri"
 )
 
-// Runner runs niri with args and returns its stdout.
-type Runner func(args ...string) ([]byte, error)
+// Requester sends one Niri IPC request and decodes the Ok reply into out (may be nil).
+type Requester func(req any, out any) error
 
-// Niri runs the niri binary on PATH.
-func Niri(args ...string) ([]byte, error) {
-	out, err := exec.Command("niri", args...).Output()
-	var ee *exec.ExitError
-	if errors.As(err, &ee) && len(ee.Stderr) > 0 {
-		return out, fmt.Errorf("niri %v: %s", args, ee.Stderr)
+// Socket talks to the Niri instance in $NIRI_SOCKET; no niri binary on PATH is needed.
+func Socket() (Requester, error) {
+	path := os.Getenv("NIRI_SOCKET")
+	if path == "" {
+		return nil, errors.New("NIRI_SOCKET is not set: run this inside a niri session")
 	}
-	return out, err
+	return func(req, out any) error { return niri.Request(context.Background(), path, req, out) }, nil
 }
 
 type workspace struct {
@@ -30,10 +30,14 @@ type workspace struct {
 	ActiveWindow *uint64 `json:"active_window_id"`
 }
 
+type obj = map[string]any
+
+func action(name string, args obj) obj { return obj{"Action": obj{name: args}} }
+
 // Open focuses the workspace named key, or names the focused output's empty workspace after it,
 // focuses it and spawns launch there.
-func Open(niri Runner, key string, launch [][]string) error {
-	ws, err := list(niri)
+func Open(req Requester, key string, launch [][]string) error {
+	ws, err := list(req)
 	if err != nil {
 		return err
 	}
@@ -42,17 +46,17 @@ func Open(niri Runner, key string, launch [][]string) error {
 		if err != nil {
 			return err
 		}
-		if _, err := niri("msg", "action", "set-workspace-name", "--workspace", strconv.Itoa(idx), key); err != nil {
+		if err := req(action("SetWorkspaceName", obj{"name": key, "workspace": obj{"Index": idx}}), nil); err != nil {
 			return err
 		}
 	} else {
 		launch = nil
 	}
-	if _, err := niri("msg", "action", "focus-workspace", key); err != nil {
+	if err := req(action("FocusWorkspace", obj{"reference": obj{"Name": key}}), nil); err != nil {
 		return err
 	}
 	for _, argv := range launch {
-		if _, err := niri(append([]string{"msg", "action", "spawn", "--"}, argv...)...); err != nil {
+		if err := req(action("Spawn", obj{"command": argv}), nil); err != nil {
 			return err
 		}
 	}
@@ -60,28 +64,23 @@ func Open(niri Runner, key string, launch [][]string) error {
 }
 
 // Close drops the workspace's name; Niri removes it once it is empty.
-func Close(niri Runner, key string) error {
-	ws, err := list(niri)
+func Close(req Requester, key string) error {
+	ws, err := list(req)
 	if err != nil {
 		return err
 	}
 	if named(ws, key) == nil {
 		return fmt.Errorf("no workspace named %s", key)
 	}
-	_, err = niri("msg", "action", "unset-workspace-name", "--workspace", key)
-	return err
+	return req(action("UnsetWorkspaceName", obj{"reference": obj{"Name": key}}), nil)
 }
 
-func list(niri Runner) ([]workspace, error) {
-	out, err := niri("msg", "-j", "workspaces")
-	if err != nil {
+func list(req Requester) ([]workspace, error) {
+	var out struct{ Workspaces []workspace }
+	if err := req("Workspaces", &out); err != nil {
 		return nil, err
 	}
-	var ws []workspace
-	if err := json.Unmarshal(out, &ws); err != nil {
-		return nil, fmt.Errorf("niri workspaces: %w", err)
-	}
-	return ws, nil
+	return out.Workspaces, nil
 }
 
 func named(ws []workspace, name string) *workspace {
