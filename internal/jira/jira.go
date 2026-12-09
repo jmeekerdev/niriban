@@ -1,4 +1,4 @@
-// Package jira is a small Jira Cloud REST v3 client: list, search and create issues.
+// Package jira is a small Jira Cloud REST v3 client: list, search and create issues, and log work.
 package jira
 
 import (
@@ -56,13 +56,13 @@ func (c *Client) Search(q string) ([]Issue, error) {
 
 // Create files an issue assigned to you and returns it.
 func (c *Client) Create(project, issueType, summary string) (Issue, error) {
-	var me struct{ AccountID string }
-	if err := c.do("GET", "rest/api/3/myself", nil, &me); err != nil {
+	me, err := c.Me()
+	if err != nil {
 		return Issue{}, err
 	}
 	fields := map[string]any{
 		"project": map[string]string{"key": project}, "issuetype": map[string]string{"name": issueType},
-		"summary": summary, "assignee": map[string]string{"accountId": me.AccountID},
+		"summary": summary, "assignee": map[string]string{"accountId": me},
 	}
 	var made struct{ Key string }
 	if err := c.do("POST", "rest/api/3/issue", map[string]any{"fields": fields}, &made); err != nil {
@@ -155,6 +155,9 @@ func (c *Client) do(method, path string, in, out any) error {
 	}
 	if resp.StatusCode >= 300 {
 		return &statusError{resp.StatusCode, errorText(b, resp.Status)}
+	}
+	if out == nil {
+		return nil
 	}
 	return json.Unmarshal(b, out)
 }

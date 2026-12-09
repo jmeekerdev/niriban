@@ -166,7 +166,7 @@ default_project = "OPS"
 		t.Fatal(err)
 	}
 	j := cfg.Jira
-	if !j.Enabled() || j.URL != "https://acme.atlassian.net/" || j.DefaultProject != "OPS" || j.IssueType != "Task" || len(j.Launch) != 3 {
+	if !j.Enabled() || j.URL != "https://acme.atlassian.net/" || j.DefaultProject != "OPS" || j.IssueType != "Task" || len(j.Launch) != 3 || j.WorklogRound != 15 {
 		t.Fatalf("unexpected: %+v", j)
 	}
 	if Default().Jira.Enabled() {
@@ -182,6 +182,7 @@ func TestValidateJira(t *testing.T) {
 		"no root":      func(j *Jira) { j.WorkspaceRoot = "" },
 		"empty launch": func(j *Jira) { j.Launch = [][]string{{}} },
 		"bad project":  func(j *Jira) { j.DefaultProject = "ops" },
+		"no rounding":  func(j *Jira) { j.WorklogRound = 0 },
 	} {
 		c := Default()
 		c.Jira.URL, c.Jira.Email, c.Jira.TokenFile = "https://acme.atlassian.net", "me@acme.test", "/t"

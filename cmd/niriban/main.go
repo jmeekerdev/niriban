@@ -25,6 +25,7 @@ var commands = map[string]command{
 	"timeline":   {"show today's attributed segments in order", runTimeline},
 	"track":      {"start/stop your own timer, or add or correct past time", runTrack},
 	"jira":       {"list, search and create tickets; open a workspace for one", runJira},
+	"worklog":    {"review the day's ticket time and log it to Jira", runWorklog},
 	"state":      {"stream live state as JSON lines (-once for one)", runState},
 	"version":    {"print the version", func([]string) error { fmt.Println(version); return nil }},
 }

@@ -14,7 +14,8 @@ live work tracking. It replaces a general-purpose shell such as Noctalia:
     starts your own timer (say, a meeting on another device) or adds an earlier
     span, optionally as a new Jira ticket; click a recent row to relabel it or stop it counting.
     With Jira configured, a **Jira** card lists your tickets, searches the rest and files new
-    ones; each ticket can open a workspace of its own or start a timer.
+    ones; each ticket can open a workspace of its own or start a timer. A **Worklog** card
+    reviews today's or yesterday's time per ticket and logs it to Jira.
   - **System**: Wi-Fi, Ethernet, do not disturb, stay awake, theme, lock, sliders,
     media, power profile, notification history and a calendar.
 - **Reminders**: a break nudge after long stretches, a nudge when you've worked
@@ -117,7 +118,7 @@ binds {
 }
 ```
 
-Other functions: `drawer`, `trackStop`, `jiraOpen <KEY>`, `dnd`, `reload`, `closeAll`, `theme <Name>`,
+Other functions: `drawer`, `trackStop`, `jiraOpen <KEY>`, `worklog` (the day's Jira worklogs, for review), `dnd`, `reload`, `closeAll`, `theme <Name>`,
 `notify <summary> <body>`. `niriban-shell ipc show` lists them all.
 
 `loginctl lock-session` also locks, and the shell locks before the system sleeps.

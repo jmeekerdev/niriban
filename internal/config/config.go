@@ -44,9 +44,10 @@ type Jira struct {
 	TokenFile      string     `toml:"token_file"`      // holds an Atlassian API token
 	DefaultProject string     `toml:"default_project"` // for tickets niriban creates
 	IssueType      string     `toml:"issue_type"`
-	WorkspaceRoot  string     `toml:"workspace_root"` // each ticket's folder is <root>/<KEY>
-	AIUser         string     `toml:"ai_user"`        // fills {ai_user}; launch entries using it are skipped when empty
-	Launch         [][]string `toml:"launch"`         // run on a ticket's new workspace, with {key} {url} {dir} {ai_user}
+	WorkspaceRoot  string     `toml:"workspace_root"`        // each ticket's folder is <root>/<KEY>
+	AIUser         string     `toml:"ai_user"`               // fills {ai_user}; launch entries using it are skipped when empty
+	Launch         [][]string `toml:"launch"`                // run on a ticket's new workspace, with {key} {url} {dir} {ai_user}
+	WorklogRound   int        `toml:"worklog_round_minutes"` // worklogs round each ticket's day to the nearest this many minutes
 }
 
 // TicketDir is the ticket's folder under workspace_root; a leading ~/ means the home directory.
@@ -107,6 +108,8 @@ func (j Jira) validate() error {
 		return errors.New("jira.workspace_root must not be empty")
 	case slices.ContainsFunc(j.Launch, func(a []string) bool { return len(a) == 0 }):
 		return errors.New("jira.launch entries must not be empty")
+	case j.WorklogRound < 1 || j.WorklogRound > 240:
+		return errors.New("jira.worklog_round_minutes must be 1 to 240")
 	case j.DefaultProject != "" && !jiraProject.MatchString(j.DefaultProject):
 		return fmt.Errorf("jira.default_project must be a project key like OPS, got %q", j.DefaultProject)
 	}
@@ -169,7 +172,7 @@ func Default() Config {
 		BrowserApps:       []string{"brave", "chromium", "google-chrome", "chrome-", "microsoft-edge", "vivaldi", "firefox"},
 		TerminalApps: []string{"foot", "kitty", "Alacritty", "org.wezfurlong.wezterm", "com.mitchellh.ghostty",
 			"org.gnome.Console", "org.gnome.Ptyxis", "konsole", "xterm"},
-		Jira: Jira{IssueType: "Task", WorkspaceRoot: "~/work", Launch: [][]string{
+		Jira: Jira{IssueType: "Task", WorkspaceRoot: "~/work", WorklogRound: 15, Launch: [][]string{
 			{"xdg-open", "{url}"},
 			{"alacritty", "--working-directory", "{dir}"},
 			{"alacritty", "--working-directory", "{dir}", "-e", "sudo", "-iu", "{ai_user}", "--", "sh", "-c", `cd '{dir}' && exec "$SHELL" -l`},

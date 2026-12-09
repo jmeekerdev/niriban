@@ -24,7 +24,10 @@ PanelWindow {
     WlrLayershell.keyboardFocus: shown ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     color: "transparent"
 
-    onShownChanged: if (shown) Niriban.loadSegments()
+    onShownChanged: if (shown) {
+        Niriban.loadSegments();
+        Worklog.reload();
+    }
 
     // Scrim: dims the desktop a touch and closes the drawer when clicked.
     Rectangle {
@@ -94,6 +97,7 @@ PanelWindow {
                     DayCard {}
                     Breakdown { title: "Where the time went"; items: Niriban.today.contexts }
                     Breakdown { title: "Tasks"; items: Niriban.today.tasks; tasks: true }
+                    WorklogCard {}
                     UpcomingCard {}
                     RecentCard {}
                     Breakdown { title: "By user"; items: Niriban.today.users ?? []; visible: items.length > 0 }

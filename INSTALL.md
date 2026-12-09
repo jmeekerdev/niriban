@@ -343,6 +343,32 @@ launch = [
   your home directory, or grant access with a default ACL:
   `setfacl -m u:ai:rwx,d:u:ai:rwx ~/work` (plus `setfacl -m u:ai:x ~`).
 
+#### Worklogs
+
+niriban logs your ticket time to Jira, one worklog per ticket per day, after you review it.
+Time counts toward a ticket the same way `today` shows it under **Tasks**. Time on no ticket
+is not logged.
+
+```sh
+niriban worklog                        # today's draft: each ticket's time, rounded, and what Jira already has
+niriban worklog -date yesterday        # another day (YYYY-MM-DD works too)
+niriban worklog -json | niriban worklog post   # log the draft as it stands
+```
+
+Usually you review in the shell instead: the sidebar's **Worklog** card (or
+`niriban-shell ipc call shell worklog`) lists each ticket for today or yesterday. Adjust the
+time and comment, switch off what you don't want sent, then **Log to Jira**.
+
+- **Time:** rounded to the nearest `worklog_round_minutes` (15 by default), so a ticket with
+  less than half of that gets nothing unless you raise it.
+- **Comment:** the ticket's top three contexts, e.g. `Terminal: backups; Web: vault docs`. Once
+  posted, your edited comment is kept on later reviews.
+- **Once per day:** each worklog carries a `niriban` property holding its day. Posting again
+  updates that worklog instead of adding another, and setting the time to 0 removes it.
+  Worklogs you add in Jira itself are left alone; the review shows them as "logged by hand" so
+  you can avoid counting time twice.
+- **Started at** is the first moment that day the ticket got time.
+
 `doctor` checks that the token file is readable. The shell's sidebar shows the same tickets,
 with buttons to open a ticket's workspace or start a timer on it.
 
@@ -399,6 +425,7 @@ jira_projects        = []                  # e.g. ["OPS"]; empty accepts any KEY
 [jira]                                     # off until url is set; see "Jira" above
 issue_type           = "Task"
 workspace_root       = "~/work"
+worklog_round_minutes = 15                 # worklogs round each ticket's day to the nearest this
 ```
 
 ### Label rules
