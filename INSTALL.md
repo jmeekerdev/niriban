@@ -260,6 +260,21 @@ niriban today             # where today's time went, by context and task (-date 
 niriban timeline          # the same as ordered segments; runs shorter than -brief (1m) fold together
 ```
 
+### Correcting time
+
+Your own word beats everything niriban observes, including idle, lock and time the
+daemon was down. Corrections are new events; the raw log is never rewritten.
+
+```sh
+niriban track start -meeting Vendor call   # a timer from now; -task OPS-12 sets the task
+niriban track stop
+niriban track add -from 13:00 -to 13:45 -task OPS-12 Code review   # an earlier span (HH:MM is today)
+niriban track add -from "2026-12-07 16:00" -to "2026-12-07 16:30" -ignore   # count nothing there
+```
+
+Where entries overlap, the newest wins. A running timer survives daemon restarts until you stop it.
+The shell's sidebar does the same from **Track time** and the Recent list.
+
 Labels ending in `?` are low confidence. For example, the browser window's title
 did not match a reported tab, or a meeting was detected only from audio.
 Work in another user's windows or shells, such as the agent user, is labelled with that
@@ -283,7 +298,7 @@ niriban state --once      # the current state; without --once, a new line on eac
 ```
 
 `current` is `null` while you are away, idle or locked. It also carries `user` for another
-user's window and `meeting: true` during a call. The totals match `niriban today`. A line
+user's window, `meeting: true` during a call and `manual: true` for time you tracked yourself. The totals match `niriban today`. A line
 is sent only when something changes: about a second after new events, and every 15 seconds
 while time is being credited.
 Attribution can be revised: an idle period found later removes time that the stream showed earlier.

@@ -86,6 +86,24 @@ Overlay {
                             title: "Bar and clock"
                             Row2 { label: "24-hour clock"; Toggle { checked: root.s.clock24; onToggled: v => root.s.clock24 = v } }
                             Row2 { label: "Show seconds"; Toggle { checked: root.s.showSeconds; onToggled: v => root.s.showSeconds = v } }
+                            Row2 {
+                                label: "Date"
+                                Segmented {
+                                    Layout.preferredWidth: Theme.px(300)
+                                    options: [{ key: "short", label: "Tue 8 Dec" }, { key: "us", label: "Tue Dec 8" }, { key: "iso", label: "ISO" }, { key: "off", label: "Off" }]
+                                    current: root.s.dateFormat
+                                    onPicked: k => root.s.dateFormat = k
+                                }
+                            }
+                            Row2 {
+                                label: "Week starts"
+                                Segmented {
+                                    Layout.preferredWidth: Theme.px(200)
+                                    options: [{ key: "0", label: "Sunday" }, { key: "1", label: "Monday" }]
+                                    current: String(root.s.weekStart)
+                                    onPicked: k => root.s.weekStart = Number(k)
+                                }
+                            }
                             Row2 { label: "Window title"; Toggle { checked: root.s.showWindowTitle; onToggled: v => root.s.showWindowTitle = v } }
                             Row2 { label: "Daily goal"; Stepper { value: root.s.dailyGoalHours; step: 0.5; min: 1; max: 14; suffix: "h"; onChanged: v => root.s.dailyGoalHours = v } }
                         }

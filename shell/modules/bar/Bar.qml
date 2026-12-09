@@ -68,7 +68,7 @@ PanelWindow {
         Island {
             id: center
             anchors.horizontalCenter: parent.horizontalCenter
-            content: NiribanPill { screen: bar.screen; barWindow: bar }
+            content: NiribanPill { screen: bar.screen }
         }
 
         Island {
@@ -77,11 +77,11 @@ PanelWindow {
             content: RowLayout {
                 spacing: Theme.px(2)
                 Tray { barWindow: bar }
-                NetworkButton { screen: bar.screen; barWindow: bar }
-                AudioButton { screen: bar.screen; barWindow: bar }
+                NetworkButton { screen: bar.screen }
+                AudioButton { screen: bar.screen }
                 BatteryButton {}
                 NotifButton {}
-                ClockButton { screen: bar.screen; barWindow: bar }
+                ClockButton { screen: bar.screen }
                 IconButton {
                     icon: "power"
                     iconColor: Theme.bad

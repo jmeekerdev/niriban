@@ -54,10 +54,17 @@ var schemas = map[string]map[string]fields{
 	"pipewire": {
 		"capture": {"app": tString, "capturing": tBool},
 	},
+	"manual": { // the user's own timer and corrections, from `niriban track`
+		"start": manualFields,
+		"stop":  {},
+		"entry": {"from_ms": tInt, "to_ms": tInt, "label": tString, "task": tString, "meeting": tBool, "ignore": tBool},
+	},
 	"sync": {
 		"job_result": {"job_id": tString, "status": tString, "error": tString, "url": tString},
 	},
 }
+
+var manualFields = fields{"label": tString, "task": tString, "meeting": tBool}
 
 var claudeFields = fields{"session_id": tString, "cwd": tString, "repo": tString, "prompt": tString,
 	"reason": tString, "task": tString, "ancestors": tIntList}

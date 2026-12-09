@@ -66,6 +66,11 @@ func daySegments(date string) (config.Config, time.Time, []attrib.Segment, error
 	if err != nil {
 		return cfg, from, nil, err
 	}
+	late, err := st.EventsOfKind(context.Background(), "manual", "entry", to) // corrections made after the day
+	if err != nil {
+		return cfg, from, nil, err
+	}
+	evs = append(evs, late...)
 	return cfg, from, attrib.Build(evs, from, to, opt), nil
 }
 

@@ -8,7 +8,6 @@ import "../../lib/format.mjs" as F
 Item {
     id: root
     property var screen
-    property var barWindow
     readonly property var cur: Niriban.current
     readonly property bool meeting: cur?.meeting ?? false
     readonly property bool low: cur?.confidence === "low"

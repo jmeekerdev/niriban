@@ -105,3 +105,16 @@ func TestApplyStripsBrowserURLs(t *testing.T) {
 		t.Fatalf("url: %v", e.Data["url"])
 	}
 }
+
+func TestValidateManual(t *testing.T) {
+	for _, s := range []string{
+		`{"source":"manual","kind":"start","data":{"label":"Standup","task":"OPS-1","meeting":true}}`,
+		`{"source":"manual","kind":"stop"}`,
+		`{"source":"manual","kind":"entry","data":{"from_ms":1765180800000,"to_ms":1765184400000,"label":"Call","ignore":false}}`,
+	} {
+		e := FromWire(decode(t, s), 0, time.Now())
+		if err := Validate(&e); err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+	}
+}

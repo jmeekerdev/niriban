@@ -150,3 +150,14 @@ func TestPublishIgnoresTimestampOnly(t *testing.T) {
 		t.Fatal("timestamp-only change was published")
 	}
 }
+
+func TestStateMarksManualTimer(t *testing.T) {
+	tr := tracker(t)
+	tr.Add(beats(at(9, 0), at(9, 30))...)
+	tr.Add(focus(at(9, 0), "foot", "zsh"),
+		event.Event{TS: at(9, 10), Source: "manual", Kind: "start", Data: map[string]any{"label": "Planning"}})
+	s := tr.State(at(10, 0)) // the timer keeps running through the dead gap
+	if s.Current == nil || s.Current.Label != "Planning" || !s.Current.Manual || s.Current.Sec != 50*60 {
+		t.Fatalf("current %+v", s.Current)
+	}
+}

@@ -99,6 +99,7 @@ func TestTimelineJSONKeepsEverySegment(t *testing.T) {
 	low := seg(190, 191, "Browser", "")
 	low.Confidence = attrib.Low
 	low.User = "ai"
+	low.Manual = true
 	if err := WriteTimelineJSON(&b, append(segs, low)); err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +110,7 @@ func TestTimelineJSONKeepsEverySegment(t *testing.T) {
 	if len(got) != len(segs)+1 || got[1].Label != "Slack: #ops" || got[1].Sec != 60 || !got[3].Meeting || got[4].Task != "OPS-7" {
 		t.Fatalf("got %+v", got)
 	}
-	if last := got[len(got)-1]; last.Confidence != "low" || last.User != "ai" || got[0].Confidence != "high" {
+	if last := got[len(got)-1]; last.Confidence != "low" || last.User != "ai" || !last.Manual || got[0].Manual || got[0].Confidence != "high" {
 		t.Fatalf("got %+v", last)
 	}
 }

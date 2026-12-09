@@ -355,3 +355,79 @@ func TestOtherUsersAreMarked(t *testing.T) {
 		t.Errorf("User fields: %q %q", got[1].User, got[2].User)
 	}
 }
+
+func manualEntry(logged, from, to string, data kv) event.Event {
+	data["from_ms"] = at(from).UnixMilli()
+	data["to_ms"] = at(to).UnixMilli()
+	return ev(logged, "manual", "entry", data)
+}
+
+// A manual timer is what the user says they did: it beats focus, idle, lock and even dead time.
+func TestManualTimerBeatsEverything(t *testing.T) {
+	evs := log("09:00:00", "09:30:00",
+		terminal("09:00:00"),
+		ev("09:05:00", "manual", "start", kv{"label": "Standup", "meeting": true}),
+		ev("09:08:00", "idle", "start", kv{"since_sec": 0}),
+		ev("09:08:00", "idle", "lock", kv{}),
+		ev("09:12:00", "idle", "unlock", kv{}),
+		ev("09:12:00", "idle", "end", kv{}),
+		ev("09:15:00", "manual", "start", kv{"label": "Planning", "task": "OPS-9"}),
+		ev("09:20:00", "manual", "stop", kv{}),
+	)
+	evs = slices.DeleteFunc(evs, func(e event.Event) bool { // daemon down 09:16-09:19
+		return e.TS.After(at("09:15:30")) && e.TS.Before(at("09:19:30"))
+	})
+	got := Build(evs, at("09:00:00"), at("09:30:00"), opts(t, nil))
+	check(t, got,
+		"09:00:00-09:05:00 Terminal ?",
+		"09:05:00-09:15:00 Meeting: Standup",
+		"09:15:00-09:20:00 Planning [OPS-9]",
+		"09:20:00-09:30:00 Terminal ?",
+	)
+	if !got[1].Meeting || !got[1].Manual || got[0].Manual {
+		t.Errorf("flags: %+v", got)
+	}
+}
+
+func TestManualTimerRunsThroughRestartToNow(t *testing.T) {
+	evs := log("09:00:00", "09:10:00",
+		terminal("09:00:00"),
+		ev("09:02:00", "manual", "start", kv{"label": "Design review"}),
+		ev("09:05:00", "daemon", "start", kv{}),
+	)
+	got := Build(evs, at("09:00:00"), at("09:10:00"), opts(t, nil))
+	check(t, got,
+		"09:00:00-09:02:00 Terminal ?",
+		"09:02:00-09:10:00 Design review",
+	)
+}
+
+// Entries rewrite past time; a later entry wins where they overlap, and ignore removes time.
+func TestManualEntriesRewriteThePast(t *testing.T) {
+	evs := log("09:00:00", "09:20:00",
+		terminal("09:00:00"),
+		manualEntry("09:10:00", "09:02:00", "09:06:00", kv{"label": "Review", "task": "OPS-9"}),
+		manualEntry("09:11:00", "09:04:00", "09:05:00", kv{"ignore": true}),
+		manualEntry("09:12:00", "09:05:30", "09:08:00", kv{"label": "Call", "meeting": true}),
+	)
+	got := Build(evs, at("09:00:00"), at("09:20:00"), opts(t, nil))
+	check(t, got,
+		"09:00:00-09:02:00 Terminal ?",
+		"09:02:00-09:04:00 Review [OPS-9]",
+		"09:05:00-09:05:30 Review [OPS-9]",
+		"09:05:30-09:08:00 Meeting: Call",
+		"09:08:00-09:20:00 Terminal ?",
+	)
+}
+
+// Reports of a past day also load entries logged later; those must not stretch the day.
+func TestManualEntryLoggedAfterTheDay(t *testing.T) {
+	evs := log("09:00:00", "09:10:00", terminal("09:00:00"))
+	evs = append(evs, manualEntry("23:00:00", "09:03:00", "09:04:00", kv{"label": "Phone"}))
+	got := Build(evs, at("09:00:00"), at("09:10:00"), opts(t, nil))
+	check(t, got,
+		"09:00:00-09:03:00 Terminal ?",
+		"09:03:00-09:04:00 Phone",
+		"09:04:00-09:10:00 Terminal ?",
+	)
+}

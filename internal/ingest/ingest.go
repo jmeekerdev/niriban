@@ -19,7 +19,7 @@ type Policy struct {
 
 // UserPolicy is for the private per-user socket: every ingestable source.
 var UserPolicy = Policy{Name: "user", Sources: map[string]bool{
-	"idle": true, "shell": true, "claude": true, "browser": true, "sync": true,
+	"idle": true, "shell": true, "claude": true, "browser": true, "sync": true, "manual": true,
 }}
 
 // SharedPolicy is for the group-writable socket used by the sandbox/agent user.

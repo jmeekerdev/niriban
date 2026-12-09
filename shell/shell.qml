@@ -45,6 +45,8 @@ ShellRoot {
         function today(): void { Ui.toggleDrawer("today"); }
         function system(): void { Ui.toggleDrawer("system"); }
         function drawer(): void { Ui.toggleDrawer(""); }
+        function track(): void { if (!Ui.drawerOpen || Ui.drawerTab !== "today") Ui.toggleDrawer("today"); Niriban.trackOpen = true; }
+        function trackStop(): void { Niriban.track(["stop"]); }
         // Dev only (NIRIBAN_SHELL_NOGRAB=1): open a bar popup without a click.
         function popup(name: string): void { if (Ui.focusedScreen) Ui.togglePopup(name, Ui.focusedScreen); }
         function launcher(): void { Ui.launcherOpen = !Ui.launcherOpen; }

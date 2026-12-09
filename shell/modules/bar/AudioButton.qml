@@ -8,7 +8,6 @@ import Quickshell.Services.Pipewire
 IconButton {
     id: btn
     property var screen
-    property var barWindow
     icon: Audio.icon
     label: Audio.muted ? "" : Math.round(Audio.volume * 100) + "%"
     iconColor: Audio.muted ? Theme.muted : Theme.text
@@ -20,8 +19,7 @@ IconButton {
     BarPopup {
         id: pop
         name: "audio"
-        screen: btn.screen
-        barWindow: btn.barWindow
+        barScreen: btn.screen
         anchorItem: btn
 
         ColumnLayout {

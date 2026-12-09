@@ -118,9 +118,18 @@ func (s *Store) Insert(ctx context.Context, evs ...event.Event) error {
 
 // Events returns events with from <= ts < to, oldest first.
 func (s *Store) Events(ctx context.Context, from, to time.Time) ([]event.Event, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT ts_ms, source, kind, uid, data FROM events WHERE ts_ms >= ? AND ts_ms < ? ORDER BY ts_ms, id`,
+	return s.query(ctx, `SELECT ts_ms, source, kind, uid, data FROM events WHERE ts_ms >= ? AND ts_ms < ? ORDER BY ts_ms, id`,
 		from.UnixMilli(), to.UnixMilli())
+}
+
+// EventsOfKind returns one source and kind's events logged at or after since, oldest first.
+func (s *Store) EventsOfKind(ctx context.Context, source, kind string, since time.Time) ([]event.Event, error) {
+	return s.query(ctx, `SELECT ts_ms, source, kind, uid, data FROM events WHERE source = ? AND kind = ? AND ts_ms >= ? ORDER BY ts_ms, id`,
+		source, kind, since.UnixMilli())
+}
+
+func (s *Store) query(ctx context.Context, q string, args ...any) ([]event.Event, error) {
+	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}

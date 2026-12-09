@@ -29,6 +29,7 @@ type Current struct {
 	Task       string    `json:"task,omitempty"`
 	User       string    `json:"user,omitempty"`
 	Meeting    bool      `json:"meeting,omitempty"`
+	Manual     bool      `json:"manual,omitempty"` // a timer the user started; they stop it
 	Confidence string    `json:"confidence"`
 	Since      time.Time `json:"since"`
 	Sec        int64     `json:"sec"`
@@ -112,7 +113,7 @@ func current(g attrib.Segment, now time.Time) *Current {
 	if g.Confidence == attrib.Low {
 		conf = "low"
 	}
-	return &Current{Label: g.Label, Task: g.Task, User: g.User, Meeting: g.Meeting, Confidence: conf,
+	return &Current{Label: g.Label, Task: g.Task, User: g.User, Meeting: g.Meeting, Manual: g.Manual, Confidence: conf,
 		Since: g.Start, Sec: secs(now.Sub(g.Start))}
 }
 

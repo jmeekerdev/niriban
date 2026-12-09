@@ -184,6 +184,7 @@ type TimelineSegment struct {
 	Task       string    `json:"task,omitempty"`
 	User       string    `json:"user,omitempty"`
 	Meeting    bool      `json:"meeting,omitempty"`
+	Manual     bool      `json:"manual,omitempty"`
 	Confidence string    `json:"confidence"`
 }
 
@@ -196,7 +197,7 @@ func WriteTimelineJSON(w io.Writer, segs []attrib.Segment) error {
 			conf = "low"
 		}
 		out = append(out, TimelineSegment{Start: g.Start, End: g.End, Sec: int64(g.Duration() / time.Second), Label: g.Label,
-			Task: g.Task, User: g.User, Meeting: g.Meeting, Confidence: conf})
+			Task: g.Task, User: g.User, Meeting: g.Meeting, Manual: g.Manual, Confidence: conf})
 	}
 	return json.NewEncoder(w).Encode(out)
 }

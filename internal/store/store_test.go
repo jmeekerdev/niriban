@@ -81,3 +81,21 @@ func TestLastSeenAndPrune(t *testing.T) {
 		t.Fatalf("prune: %d %v", n, err)
 	}
 }
+
+func TestEventsOfKindSince(t *testing.T) {
+	s, _ := openTemp(t)
+	ctx := context.Background()
+	base := time.UnixMilli(1_800_000_000_000)
+	s.Insert(ctx,
+		event.Event{TS: base, Source: "manual", Kind: "entry", Data: map[string]any{"label": "old"}},
+		event.Event{TS: base.Add(time.Hour), Source: "manual", Kind: "stop"},
+		event.Event{TS: base.Add(2 * time.Hour), Source: "manual", Kind: "entry", Data: map[string]any{"label": "late"}},
+	)
+	got, err := s.EventsOfKind(ctx, "manual", "entry", base.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Data["label"] != "late" {
+		t.Fatalf("got %+v", got)
+	}
+}

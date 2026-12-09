@@ -1,14 +1,15 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.services
+import "../lib/calendar.mjs" as Cal
 
-// Month grid starting on Monday, with month navigation and today highlighted.
+// Month grid starting on the configured weekday, with month navigation and today highlighted.
 ColumnLayout {
     id: root
     property date today: new Date()
     property int offset: 0
     readonly property date month: new Date(today.getFullYear(), today.getMonth() + offset, 1)
-    readonly property int lead: (month.getDay() + 6) % 7
+    readonly property int lead: Cal.lead(month, Settings.s.weekStart)
     spacing: Theme.px(8)
 
     RowLayout {
@@ -30,10 +31,11 @@ ColumnLayout {
         rowSpacing: Theme.px(2)
         columnSpacing: Theme.px(2)
         Repeater {
-            model: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+            model: Cal.weekdays(Settings.s.weekStart)
             Txt {
                 required property string modelData
                 Layout.fillWidth: true
+                Layout.preferredWidth: 1   // equal columns regardless of text width
                 horizontalAlignment: Text.AlignHCenter
                 text: modelData
                 color: Theme.muted
@@ -49,6 +51,7 @@ ColumnLayout {
                 readonly property bool inMonth: day.getMonth() === root.month.getMonth()
                 readonly property bool isToday: day.toDateString() === root.today.toDateString()
                 Layout.fillWidth: true
+                Layout.preferredWidth: 1
                 implicitHeight: Theme.px(34)
                 radius: Theme.radiusSm
                 color: isToday ? Theme.accent : "transparent"

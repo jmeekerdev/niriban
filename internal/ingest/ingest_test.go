@@ -149,3 +149,15 @@ func TestHTTPAuthOriginAndBatch(t *testing.T) {
 	default:
 	}
 }
+
+func TestManualIsUserSocketOnly(t *testing.T) {
+	in, ch := newIngester(t)
+	w := event.Wire{Source: "manual", Kind: "stop"}
+	if err := in.Accept(SharedPolicy, w, 1001); err == nil {
+		t.Fatal("shared socket accepted a manual event")
+	}
+	if err := in.Accept(UserPolicy, w, 1000); err != nil {
+		t.Fatal(err)
+	}
+	recv(t, ch)
+}

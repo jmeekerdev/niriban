@@ -35,6 +35,7 @@ type Context struct {
 	User        string // set when the window or shell belongs to another user, e.g. the AI user
 	Meeting     bool
 	Ignore      bool
+	Manual      bool // credited by the user, not observed
 	Confidence  Confidence
 }
 
@@ -111,12 +112,14 @@ type step struct {
 // Build replays events (oldest first, starting before from so state is known) and returns
 // the merged segments within [from, to). Precedence per moment: dead time or sleep credit
 // nothing; then a meeting; then idle or locked credit nothing; then the focused window's context.
+// Manual timers and entries outrank all of these.
 func Build(evs []event.Event, from, to time.Time, opt *Options) []Segment {
 	if len(evs) == 0 {
 		return nil
 	}
 	w := newWorld(opt)
 	mt := newMeetings(opt)
+	mn := newManual()
 	var (
 		steps                []step
 		hard, soft           []span
@@ -135,6 +138,10 @@ func Build(evs []event.Event, from, to time.Time, opt *Options) []Segment {
 		}
 	}
 	for _, e := range evs {
+		if e.Source == "manual" && e.Kind == "entry" { // about the past: may be logged long after
+			mn.apply(e)
+			continue
+		}
 		if e.TS.Sub(last) > opt.DeadGap {
 			hard = append(hard, span{last, e.TS})
 		}
@@ -152,6 +159,8 @@ func Build(evs []event.Event, from, to time.Time, opt *Options) []Segment {
 			open(&slAt, e.TS)
 		case "idle.wake":
 			shut(&slAt, e.TS, &hard)
+		case "manual.start", "manual.stop":
+			mn.apply(e)
 		case "daemon.start": // a new run re-reports idle, lock and recording; anything still open is stale
 			shut(&idleAt, e.TS, &soft)
 			shut(&lockAt, e.TS, &soft)
@@ -178,11 +187,11 @@ func Build(evs []event.Event, from, to time.Time, opt *Options) []Segment {
 	shut(&idleAt, end, &soft)
 	shut(&lockAt, end, &soft)
 	shut(&slAt, end, &hard)
-	return combine(steps, union(hard, 0), union(soft, 0), mt.finish(end, opt), from, to)
+	return combine(steps, union(hard, 0), union(soft, 0), mt.finish(end, opt), mn.finish(end), from, to)
 }
 
 // combine evaluates each elementary interval between boundaries and merges equal neighbours.
-func combine(steps []step, hard, soft spanSet, meets []meeting, from, to time.Time) []Segment {
+func combine(steps []step, hard, soft spanSet, meets []meeting, manual []override, from, to time.Time) []Segment {
 	bounds := []time.Time{from, to}
 	for _, s := range steps {
 		bounds = append(bounds, s.at)
@@ -195,13 +204,19 @@ func combine(steps []step, hard, soft spanSet, meets []meeting, from, to time.Ti
 	for _, m := range meets {
 		bounds = append(bounds, m.start, m.end)
 	}
+	for _, o := range manual {
+		bounds = append(bounds, o.start, o.end)
+	}
 	bounds = slices.DeleteFunc(bounds, func(t time.Time) bool { return t.Before(from) || t.After(to) })
 	slices.SortFunc(bounds, time.Time.Compare)
 	bounds = slices.CompactFunc(bounds, time.Time.Equal)
 
 	var out []Segment
 	for i := 0; i+1 < len(bounds); i++ {
-		c := classify(bounds[i], steps, hard, soft, meets)
+		c, ok := overrideAt(manual, bounds[i])
+		if !ok {
+			c = classify(bounds[i], steps, hard, soft, meets)
+		}
 		if c.Label == "" || c.Ignore {
 			continue
 		}
@@ -237,5 +252,5 @@ func classify(t time.Time, steps []step, hard, soft spanSet, meets []meeting) Co
 }
 
 func sameContext(a, b Context) bool {
-	return a.Label == b.Label && a.Task == b.Task && a.Meeting == b.Meeting && a.User == b.User
+	return a.Label == b.Label && a.Task == b.Task && a.Meeting == b.Meeting && a.User == b.User && a.Manual == b.Manual
 }

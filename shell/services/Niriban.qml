@@ -88,5 +88,28 @@ Singleton {
         }
     }
 
+    // Manual tracking: `niriban track …`; errors show in the form, the timeline reloads once the daemon has stored it.
+    property string trackError: ""
+    property bool trackOpen: false
+
+    function track(args) {
+        trackError = "";
+        tracker.command = [root.bin, "track"].concat(args);
+        tracker.running = true;
+    }
+
+    Process {
+        id: tracker
+        stderr: StdioCollector { onStreamFinished: root.trackError = text.trim().replace(/^niriban: /, "") }
+        onExited: code => {
+            if (code === 0) {
+                root.trackError = "";
+                reload.restart();
+            }
+        }
+    }
+
+    Timer { id: reload; interval: 1500; onTriggered: root.loadSegments() }
+
     function openToday() { Ui.toggleDrawer("today"); }
 }

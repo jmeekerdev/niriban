@@ -10,7 +10,9 @@ live work tracking. It replaces a general-purpose shell such as Noctalia:
   - the tray, network, sound, battery, notifications, clock and power.
 - **Sidebar** (click the niriban pill):
   - **Today**: what's being credited now, a goal ring, the day as a coloured
-    strip, where the time went, tasks, recent work and time by user.
+    strip, where the time went, tasks, recent work and time by user. **Track time**
+    starts your own timer (say, a meeting on another device) or adds an earlier
+    span; click a recent row to relabel it or stop it counting.
   - **System**: Wi-Fi, Ethernet, do not disturb, stay awake, theme, lock, sliders,
     media, power profile, notification history and a calendar.
 - **Reminders**: a break nudge after long stretches, a nudge when you've worked
@@ -103,6 +105,7 @@ binds {
     Mod+Escape       { spawn "niriban-shell" "ipc" "call" "shell" "power"; }
     Mod+L            { spawn "niriban-shell" "ipc" "call" "shell" "lock"; }
     Mod+Comma        { spawn "niriban-shell" "ipc" "call" "shell" "settings"; }
+    Mod+Shift+T      { spawn "niriban-shell" "ipc" "call" "shell" "track"; }
     XF86AudioRaiseVolume  allow-when-locked=true { spawn "niriban-shell" "ipc" "call" "shell" "volumeUp"; }
     XF86AudioLowerVolume  allow-when-locked=true { spawn "niriban-shell" "ipc" "call" "shell" "volumeDown"; }
     XF86AudioMute         allow-when-locked=true { spawn "niriban-shell" "ipc" "call" "shell" "mute"; }
@@ -112,7 +115,7 @@ binds {
 }
 ```
 
-Other functions: `drawer`, `dnd`, `reload`, `closeAll`, `theme <Name>`,
+Other functions: `drawer`, `trackStop`, `dnd`, `reload`, `closeAll`, `theme <Name>`,
 `notify <summary> <body>`. `niriban-shell ipc show` lists them all.
 
 `loginctl lock-session` also locks, and the shell locks before the system sleeps.
@@ -122,7 +125,9 @@ Other functions: `drawer`, `dnd`, `reload`, `closeAll`, `theme <Name>`,
 Open them from the gear in the sidebar, by right-clicking the launcher orb, or with
 `ipc call shell settings`. They are saved to `~/.config/niriban/shell.json`,
 which you can also edit by hand; the shell reloads it as it changes. The keys are
-listed in `services/Settings.qml`. Timed reminders look like this:
+listed in `services/Settings.qml`. The clock takes `timeFormat` and `dateFormat`
+as Qt patterns (e.g. `"hh:mm"`, `"dddd d MMM"`) besides the presets in the panel;
+`weekStart` is 0 for Sunday or 1 for Monday. Timed reminders look like this:
 
 ```json
 "timedReminders": [{ "at": "09:45", "text": "Standup", "days": [1, 2, 3, 4, 5], "action": "today" }]

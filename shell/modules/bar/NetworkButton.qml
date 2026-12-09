@@ -8,7 +8,6 @@ import qs.components
 IconButton {
     id: btn
     property var screen
-    property var barWindow
     icon: Network.icon
     iconColor: Network.limited ? Theme.warn : Network.online ? Theme.text : Theme.muted
     active: pop.wanted
@@ -17,8 +16,7 @@ IconButton {
     BarPopup {
         id: pop
         name: "network"
-        screen: btn.screen
-        barWindow: btn.barWindow
+        barScreen: btn.screen
         anchorItem: btn
         contentWidth: Theme.px(360)
         onWantedChanged: Network.scan(wanted)

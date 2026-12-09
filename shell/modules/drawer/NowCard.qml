@@ -81,6 +81,21 @@ Glass {
             Chip { visible: !!root.cur?.user; icon: "bot"; text: root.cur?.user ?? ""; tone: Theme.info }
             Chip { visible: root.cur?.confidence === "low"; icon: "info"; text: "Low confidence"; tone: Theme.info }
             Chip { visible: !!root.cur && !root.cur.task && !root.cur.meeting; icon: "target"; text: "No task"; tone: Theme.muted }
+            Chip { visible: !!root.cur?.manual; icon: "clock"; text: "Manual"; tone: Theme.accent }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: Niriban.connected && !Niriban.trackOpen
+            spacing: Theme.px(6)
+            IconButton { visible: !!root.cur?.manual; active: true; icon: "stop"; label: "Stop timer"; onClicked: Niriban.track(["stop"]) }
+            IconButton { icon: "plus"; label: "Track time"; onClicked: Niriban.trackOpen = true }
+        }
+        Loader {
+            Layout.fillWidth: true
+            Layout.topMargin: Theme.px(4)
+            active: Niriban.trackOpen
+            visible: active
+            sourceComponent: TrackForm { onDone: Niriban.trackOpen = false }
         }
     }
 }
