@@ -12,7 +12,7 @@ import (
 )
 
 // runHooked feeds input to an interactive shell with the hook loaded and a fake niriban that logs its args.
-func runHooked(t *testing.T, shell string, argv []string, input string, pty bool) []string {
+func runHooked(t *testing.T, shell string, argv []string, input string, pty bool, env ...string) []string {
 	t.Helper()
 	if _, err := exec.LookPath(shell); err != nil {
 		t.Skipf("%s not installed", shell)
@@ -45,6 +45,7 @@ func runHooked(t *testing.T, shell string, argv []string, input string, pty bool
 	}
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "TERM=dumb", "HISTFILE=/dev/null",
 		"HISTCONTROL=ignorespace", "XDG_CONFIG_HOME=" + dir, "XDG_DATA_HOME=" + dir, "NIRIBAN_BIN=" + fake}
+	cmd.Env = append(cmd.Env, env...)
 	cmd.Run()
 	b, _ := os.ReadFile(log)
 	var lines []string
@@ -78,6 +79,35 @@ func assertSession(t *testing.T, shell string, lines []string) {
 
 func TestBashHook(t *testing.T) {
 	assertSession(t, "bash", runHooked(t, "bash", []string{"bash", "--norc", "--noprofile", "-i"}, session, false))
+}
+
+// With ignoredups bash adds no history entry for a repeat; it must still count, and empty lines must not.
+func TestBashHookCountsRepeatsAndHidesSpaced(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "history")
+	input := "echo hi\necho hi\n\n echo hidden\n echo hidden\nfalse\nhistory > " + out + "\necho \"$HISTCONTROL\" >> " + out + "\nexit\n"
+	lines := runHooked(t, "bash", []string{"bash", "--norc", "--noprofile", "-i"}, input, false, "HISTCONTROL=ignoreboth")
+	joined := strings.Join(lines, "\n")
+	if n := strings.Count(joined, "--cmd echo hi"); n != 2 {
+		t.Errorf("repeat counted %d times, want 2:\n%s", n, joined)
+	}
+	if strings.Contains(joined, "hidden") {
+		t.Errorf("space-prefixed command was recorded:\n%s", joined)
+	}
+	if s, e := strings.Count(joined, "shell start"), strings.Count(joined, "shell end"); s != e+1 { // exit has no end
+		t.Errorf("%d starts, %d ends:\n%s", s, e, joined)
+	}
+	hist, _ := os.ReadFile(out)
+	if strings.Contains(string(hist), "hidden") || !strings.HasSuffix(string(hist), "ignoredups\n") {
+		t.Errorf("history/HISTCONTROL after session:\n%s", hist)
+	}
+}
+
+// Without ignorespace the user keeps space-prefixed commands, so the hook records them too.
+func TestBashHookRecordsSpacedWithoutIgnorespace(t *testing.T) {
+	lines := runHooked(t, "bash", []string{"bash", "--norc", "--noprofile", "-i"}, " echo shown\nexit\n", false, "HISTCONTROL=")
+	if !strings.Contains(strings.Join(lines, "\n"), "--cmd echo shown") {
+		t.Errorf("space-prefixed command missing:\n%s", strings.Join(lines, "\n"))
+	}
 }
 
 func TestZshHook(t *testing.T) {

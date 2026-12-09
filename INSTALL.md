@@ -168,7 +168,9 @@ niriban shell-init fish | source
 ```
 
 Commands that start with a space are not recorded. In bash this needs
-`HISTCONTROL=ignorespace`, or `ignoreboth`.
+`HISTCONTROL=ignorespace`, or `ignoreboth`; the hook then handles hiding itself
+(it changes `HISTCONTROL` to drop `ignorespace` and deletes those commands from
+history), so a repeated command under `ignoredups` is still recorded.
 
 ### 5. Claude Code hooks
 
@@ -313,7 +315,10 @@ niriban jira close OPS-12              # unname it; Niri removes it once its win
 
 `jira open` creates `<workspace_root>/OPS-12`, names your focused monitor's empty workspace
 `OPS-12`, switches to it and runs each `launch` command there. If the workspace already
-exists, it switches to it, and runs `launch` again only if you have closed all its windows. Every window on a workspace named after a ticket counts
+exists, it switches to it and reopens what you closed: every `launch` command if the workspace
+is empty, otherwise only those whose window is gone. niriban remembers which window each command
+opened until you log out. A command that opened no window of its own (such as `xdg-open` adding a
+tab) is only rerun on an empty workspace. Every window on a workspace named after a ticket counts
 toward that ticket, whatever it shows, though meetings and your own timers still win.
 
 `launch` is a list of commands, with `{key}`, `{url}`, `{dir}` and `{ai_user}` filled in.

@@ -127,3 +127,66 @@ func TestJiraStatusAndDisabled(t *testing.T) {
 		t.Fatalf("mine while disabled: %v", err)
 	}
 }
+
+// fakeWM is a Niri with one output whose workspace 7 keeps its name and windows across opens.
+type fakeWM struct {
+	name    string
+	windows []uint64
+	next    uint64
+	spawned []string
+}
+
+func (f *fakeWM) requester() (niriws.Requester, error) {
+	return func(req, out any) error {
+		switch req {
+		case "Workspaces":
+			name, _ := json.Marshal(f.name)
+			if f.name == "" {
+				name = []byte("null")
+			}
+			return json.Unmarshal([]byte(`{"Workspaces":[{"id":7,"idx":1,"name":`+string(name)+`,"output":"o","is_focused":true,"active_window_id":null}]}`), out)
+		case "Windows":
+			list := []map[string]any{}
+			for _, id := range f.windows {
+				list = append(list, map[string]any{"id": id, "workspace_id": 7})
+			}
+			b, _ := json.Marshal(map[string]any{"Windows": list})
+			return json.Unmarshal(b, out)
+		}
+		var a struct {
+			Action struct {
+				SetWorkspaceName *struct{ Name string }
+				Spawn            *struct{ Command []string }
+			}
+		}
+		b, _ := json.Marshal(req)
+		json.Unmarshal(b, &a)
+		if n := a.Action.SetWorkspaceName; n != nil {
+			f.name = n.Name
+		}
+		if sp := a.Action.Spawn; sp != nil {
+			f.next++
+			f.windows = append(f.windows, f.next)
+			f.spawned = append(f.spawned, sp.Command[0])
+		}
+		return nil
+	}, nil
+}
+
+// The record of which window each launch command opened survives between `jira open` runs.
+func TestJiraOpenRelaunchesOnlyClosedWindows(t *testing.T) {
+	d, _, _, _ := jiraEnv()
+	d.cfg.WorkspaceRoot, d.state = t.TempDir(), t.TempDir()
+	wm := &fakeWM{}
+	d.niri = wm.requester
+	if err := jiraRun(d, []string{"open", "OPS-12"}); err != nil {
+		t.Fatal(err)
+	}
+	wm.windows = slices.DeleteFunc(wm.windows, func(id uint64) bool { return id == 2 }) // close the terminal
+	if err := jiraRun(d, []string{"open", "OPS-12"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"brave", "foot", "foot"}; !slices.Equal(wm.spawned, want) {
+		t.Fatalf("spawned %q, want %q", wm.spawned, want)
+	}
+}

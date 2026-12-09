@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"text/tabwriter"
@@ -32,10 +33,11 @@ type jiraAPI interface {
 }
 
 type jiraDeps struct {
-	cfg  config.Jira
-	api  func() (jiraAPI, error)
-	niri func() (niriws.Requester, error)
-	out  io.Writer
+	cfg   config.Jira
+	api   func() (jiraAPI, error)
+	niri  func() (niriws.Requester, error)
+	out   io.Writer
+	state string // where each ticket's launched windows are recorded; "" keeps no record
 }
 
 func runJira(args []string) error {
@@ -51,7 +53,8 @@ func runJira(args []string) error {
 		}
 		return jira.New(j.URL, j.Email, tok), nil
 	}
-	return jiraRun(&jiraDeps{cfg: j, api: api, niri: niriws.Socket, out: os.Stdout}, args)
+	state := filepath.Join(config.DefaultPaths().RuntimeDir, "workspaces") // window ids die with the session, as does this
+	return jiraRun(&jiraDeps{cfg: j, api: api, niri: niriws.Socket, out: os.Stdout, state: state}, args)
 }
 
 var issueKey = regexp.MustCompile(`^[A-Z][A-Z0-9_]+-[1-9][0-9]*$`)
@@ -100,9 +103,39 @@ func jiraRun(d *jiraDeps, args []string) error {
 		if err := os.MkdirAll(d.cfg.TicketDir(key), 0o775); err != nil {
 			return err
 		}
-		return niriws.Open(req, key, d.cfg.Commands(key, api.Browse(key)))
+		had := d.loadLaunched(key)
+		got, err := niriws.Open(req, key, d.cfg.Commands(key, api.Browse(key)), had)
+		if err := d.saveLaunched(key, got); err != nil {
+			fmt.Fprintln(os.Stderr, "niriban: could not record the ticket's windows:", err)
+		}
+		return err
 	}
 	return fmt.Errorf("unknown jira command %q\n%s", args[0], jiraUsage)
+}
+
+// loadLaunched reads the windows a ticket's launch commands opened; a missing or bad record is empty.
+func (d *jiraDeps) loadLaunched(key string) niriws.Launched {
+	var l niriws.Launched
+	if d.state != "" {
+		if b, err := os.ReadFile(filepath.Join(d.state, key+".json")); err == nil {
+			json.Unmarshal(b, &l)
+		}
+	}
+	return l
+}
+
+func (d *jiraDeps) saveLaunched(key string, l niriws.Launched) error {
+	if d.state == "" || l == nil { // nil: Open failed before it knew anything
+		return nil
+	}
+	b, err := json.Marshal(l)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(d.state, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(d.state, key+".json"), b, 0o600)
 }
 
 func jiraQuery(d *jiraDeps, cmd, text, project, typ string, asJSON bool) error {

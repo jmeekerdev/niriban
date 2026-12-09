@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/jmeekerdev/niriban/internal/collect/niri"
@@ -36,33 +37,55 @@ type obj = map[string]any
 
 func action(name string, args obj) obj { return obj{"Action": obj{name: args}} }
 
+// Launched maps each launch command, by LaunchKey, to the window it opened.
+type Launched map[string]uint64
+
+// LaunchKey identifies a launch command by position and argv, so editing the launch list forgets old windows.
+func LaunchKey(i int, argv []string) string { return fmt.Sprintf("%d %q", i, argv) }
+
 // Open focuses the workspace named key, or names the focused output's empty workspace after it.
-// It spawns launch there unless the ticket's workspace already has windows.
-func Open(req Requester, key string, launch [][]string) error {
+// An empty workspace gets every launch command; one in use gets only those whose window, recorded in had,
+// has closed. It returns the windows the ticket's launch commands now have.
+func Open(req Requester, key string, launch [][]string, had Launched) (Launched, error) {
 	ws, err := list(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	w := named(ws, key)
 	if w == nil {
 		if w, err = emptyOnFocusedOutput(ws); err != nil {
-			return err
+			return nil, err
 		}
 		if err := req(action("SetWorkspaceName", obj{"name": key, "workspace": obj{"Index": w.Idx}}), nil); err != nil {
-			return err
+			return nil, err
 		}
-	} else if w.ActiveWindow != nil {
-		launch = nil
+	}
+	on, err := windowsOn(req, w.ID)
+	if err != nil {
+		return nil, err
 	}
 	if err := req(action("FocusWorkspace", obj{"reference": obj{"Name": key}}), nil); err != nil {
-		return err
+		return nil, err
 	}
-	for _, argv := range launch {
-		if err := spawnAndWait(req, w.ID, argv); err != nil {
-			return err
+	inUse := len(on) > 0 || w.ActiveWindow != nil
+	got := Launched{}
+	for i, argv := range launch {
+		k := LaunchKey(i, argv)
+		if id, ok := had[k]; inUse && (!ok || slices.Contains(on, id)) {
+			if ok {
+				got[k] = id
+			}
+			continue
+		}
+		id, err := spawnAndWait(req, w.ID, argv)
+		if err != nil {
+			return got, err
+		}
+		if id != 0 {
+			got[k] = id
 		}
 	}
-	return nil
+	return got, nil
 }
 
 var (
@@ -70,39 +93,48 @@ var (
 	pollEvery = 100 * time.Millisecond
 )
 
-// spawnAndWait runs argv and waits until a new window shows up on the workspace, so windows open in launch order.
-func spawnAndWait(req Requester, wsID uint64, argv []string) error {
+// spawnAndWait runs argv and returns the window it opens on the workspace, or 0 if none shows up in time;
+// waiting keeps windows in launch order.
+func spawnAndWait(req Requester, wsID uint64, argv []string) (uint64, error) {
 	before, err := windowsOn(req, wsID)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if err := req(action("Spawn", obj{"command": argv}), nil); err != nil {
-		return err
+		return 0, err
 	}
 	for deadline := time.Now().Add(waitFor); time.Now().Before(deadline); time.Sleep(pollEvery) {
-		if n, err := windowsOn(req, wsID); err != nil || n > before {
-			return err
+		now, err := windowsOn(req, wsID)
+		if err != nil {
+			return 0, err
+		}
+		for _, id := range now {
+			if !slices.Contains(before, id) {
+				return id, nil
+			}
 		}
 	}
-	return nil
+	return 0, nil
 }
 
-func windowsOn(req Requester, wsID uint64) (int, error) {
+// windowsOn lists the ids of the windows on a workspace.
+func windowsOn(req Requester, wsID uint64) ([]uint64, error) {
 	var out struct {
 		Windows []struct {
+			ID          uint64  `json:"id"`
 			WorkspaceID *uint64 `json:"workspace_id"`
 		}
 	}
 	if err := req("Windows", &out); err != nil {
-		return 0, err
+		return nil, err
 	}
-	n := 0
+	var ids []uint64
 	for _, w := range out.Windows {
 		if w.WorkspaceID != nil && *w.WorkspaceID == wsID {
-			n++
+			ids = append(ids, w.ID)
 		}
 	}
-	return n, nil
+	return ids, nil
 }
 
 // Close drops the workspace's name; Niri removes it once it is empty.
