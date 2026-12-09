@@ -46,6 +46,17 @@ func TestMeetingName(t *testing.T) {
 			t.Errorf("meetingName(%q) = %q, want %q", c.title, got, c.want)
 		}
 	}
+	if got := callName("https://app.slack.com/client/T1/C2", "general (Channel) - Acme - Slack"); got != "Slack huddle" {
+		t.Errorf("callName(slack) = %q", got)
+	}
+	if got := callName("https://teams.cloud.microsoft/", "Retro | Microsoft Teams"); got != "Retro" {
+		t.Errorf("callName(teams) = %q", got)
+	}
+	for title, want := range map[string]string{"ops-alerts - Acme - Slack": "ops-alerts", "- Acme - Slack": "", "about:blank": "", "Jane Doe - Acme Corp - Slack": "Jane Doe"} {
+		if got := huddleName(title); got != want {
+			t.Errorf("huddleName(%q) = %q, want %q", title, got, want)
+		}
+	}
 	if !joining("(2) Calendar | Meeting join | X | Microsoft Teams") || joining("X | Microsoft Teams") {
 		t.Error("joining misclassified")
 	}

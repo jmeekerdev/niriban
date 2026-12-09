@@ -239,6 +239,79 @@ func TestRecordingCreditsNewestMeetingTabOnly(t *testing.T) {
 	}
 }
 
+// Slack sits open all day: a huddle is the meeting tab that plays sound while the browser records.
+func TestSlackHuddleIsTheAudibleMeetingTab(t *testing.T) {
+	teams, slack := "https://teams.cloud.microsoft/", "https://app.slack.com/client/T1/C2"
+	evs := log("10:00:00", "10:20:00",
+		terminal("10:00:00"),
+		tabEv("10:00:00", "tab", 9, teams, "Standup | Microsoft Teams", false),
+		tabEv("10:01:00", "tab", 4, slack, "general (Channel) - Acme - Slack", false),
+		ev("10:05:00", "pipewire", "capture", kv{"app": "brave", "capturing": true}),
+		tabEv("10:05:00", "audible", 4, slack, "general (Channel) - Acme - Slack", true),
+		tabEv("10:06:00", "audible", 9, teams, "(1) Standup | Microsoft Teams", false), // Teams chat ticks over
+		ev("10:15:00", "pipewire", "capture", kv{"app": "brave", "capturing": false}),
+		tabEv("10:15:00", "audible", 4, slack, "general (Channel) - Acme - Slack", false),
+	)
+	check(t, Build(evs, at("10:00:00"), at("10:20:00"), opts(t, nil)),
+		"10:00:00-10:05:00 Terminal ?",
+		"10:05:00-10:15:00 Meeting: Slack huddle",
+		"10:15:00-10:20:00 Terminal ?",
+	)
+}
+
+// Replayed from a real huddle: Slack runs it in an about:blank popup titled "<channel> - <workspace> - Slack".
+func TestSlackHuddlePopupNamesTheHuddle(t *testing.T) {
+	slack := "https://app.slack.com/client/T1/C2"
+	mic := func(hms string, on bool) event.Event {
+		return ev(hms, "pipewire", "capture", kv{"app": "brave", "capturing": on})
+	}
+	popup := func(hms, title string) event.Event {
+		return ev(hms, "browser", "tab", kv{"window_id": 2, "tab_id": 8, "url": "about:", "title": title, "audible": false})
+	}
+	evs := log("21:50:00", "22:00:00",
+		terminal("21:50:00"),
+		tabEv("21:55:25", "tab", 4, slack, "ops-alerts (Channel) - Acme - 8 new items - Slack", false),
+		popup("21:55:38", "about:blank"),
+		popup("21:55:39", "- Acme - Slack"),
+		mic("21:55:39", true),
+		popup("21:55:42", "ops-alerts - Acme - Slack"),
+		tabEv("21:55:42", "audible", 4, slack, "ops-alerts (Channel) - Acme - 8 new items - Slack [Main] 🏠🎤", true),
+		mic("21:55:42", false), // PipeWire flickers while the huddle settles
+		mic("21:55:43", true),
+		popup("21:57:07", "about:blank"),
+		mic("21:57:07", false),
+		tabEv("21:57:10", "audible", 4, slack, "ops-alerts (Channel) - Acme - 8 new items - Slack [Main] 🏠", false),
+	)
+	check(t, Build(evs, at("21:50:00"), at("22:00:00"), opts(t, nil)),
+		"21:50:00-21:55:39 Terminal ?",
+		"21:55:39-21:57:07 Meeting: Slack huddle: ops-alerts",
+		"21:57:07-22:00:00 Terminal ?",
+	)
+}
+
+// A Teams call keeps its name while the idle Slack tab keeps reporting new unread counts.
+func TestTeamsCallIsNotStolenByBusySlackTab(t *testing.T) {
+	teams, slack := "https://teams.cloud.microsoft/", "https://app.slack.com/client/T1/C2"
+	slackTab := func(hms, title string) event.Event {
+		return tabEv(hms, "tab", 4, slack, title+" - Acme - Slack", false)
+	}
+	evs := log("10:00:00", "10:20:00",
+		terminal("10:00:00"),
+		tabEv("10:00:00", "tab", 9, teams, "Retro | Microsoft Teams", false),
+		ev("10:05:00", "pipewire", "capture", kv{"app": "brave", "capturing": true}),
+		tabEv("10:05:00", "audible", 9, teams, "Retro | Microsoft Teams", true),
+		slackTab("10:07:00", "(1) general (Channel)"),
+		slackTab("10:09:00", "(2) general (Channel)"),
+		ev("10:15:00", "pipewire", "capture", kv{"app": "brave", "capturing": false}),
+		tabEv("10:15:00", "audible", 9, teams, "Retro | Microsoft Teams", false),
+	)
+	check(t, Build(evs, at("10:00:00"), at("10:20:00"), opts(t, nil)),
+		"10:00:00-10:05:00 Terminal ?",
+		"10:05:00-10:15:00 Meeting: Retro",
+		"10:15:00-10:20:00 Terminal ?",
+	)
+}
+
 func TestDaemonStartForgetsRecording(t *testing.T) {
 	teams := "https://teams.cloud.microsoft/"
 	evs := log("10:00:00", "10:10:00",

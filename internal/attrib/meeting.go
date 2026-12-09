@@ -3,6 +3,7 @@ package attrib
 import (
 	"maps"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -40,24 +41,29 @@ func newMeetings(opt *Options) *meetings {
 func (ms *meetings) observe(t time.Time, w *world) {
 	call := int64(-1)
 	if w.browserRecording() {
-		call = w.callTab()
+		call = w.callTab(t)
 	}
 	for _, id := range w.tabIDs() {
 		tb := w.tabs[id]
 		live := !joining(tb.title)
 		capturing := tb.capturing || id == call
-		ms.track(ms.capture, id, t, live && capturing, tb.title, true)
-		ms.track(ms.audible, id, t, live && tb.audible && ms.opt.meetingURL(tb.url), tb.title, false)
+		name := callName(tb.url, tb.title)
+		if h := w.huddle(); name == slackHuddle && h != "" {
+			name += ": " + h
+		}
+		ms.track(ms.capture, id, t, live && capturing, name, true)
+		ms.track(ms.audible, id, t, live && tb.audible && ms.opt.meetingURL(tb.url), name, false)
 	}
 }
 
-func (ms *meetings) track(open map[int64]*meeting, id int64, t time.Time, on bool, title string, captured bool) {
+func (ms *meetings) track(open map[int64]*meeting, id int64, t time.Time, on bool, name string, captured bool) {
 	m := open[id]
 	switch {
 	case on && m == nil:
-		open[id] = &meeting{span: span{start: t}, name: meetingName(title), captured: captured}
+		open[id] = &meeting{span: span{start: t}, name: name, captured: captured}
+	case on && !strings.HasPrefix(m.name, name+": "): // a closing popup must not erase "Slack huddle: X"
+		m.name = cmpOr(name, m.name)
 	case on:
-		m.name = cmpOr(meetingName(title), m.name)
 	case m != nil:
 		m.end = t
 		m.sound = m.len()

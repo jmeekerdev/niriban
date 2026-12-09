@@ -79,6 +79,26 @@ func meetingName(title string) string {
 	return ""
 }
 
+// callName names a call from its tab: Slack's title shows the channel being read, not the huddle's.
+func callName(rawURL, title string) string {
+	if u, err := url.Parse(rawURL); err == nil && u.Hostname() == "app.slack.com" {
+		return slackHuddle
+	}
+	return meetingName(title)
+}
+
+const slackHuddle = "Slack huddle"
+
+var huddleTitle = regexp.MustCompile(`^(\S.*?) - .+ - Slack$`)
+
+// huddleName reads the conversation from Slack's huddle popup title, "<conversation> - <workspace> - Slack".
+func huddleName(title string) string {
+	if m := huddleTitle.FindStringSubmatch(title); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
 // joining reports Teams' pre-join screen, which already holds the camera.
 func joining(title string) bool { return strings.Contains(title, "| Meeting join |") }
 

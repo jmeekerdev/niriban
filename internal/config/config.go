@@ -164,7 +164,7 @@ func Default() Config {
 		MinReportMinutes:  10,
 		SwayidleCommand:   []string{"swayidle", "-w"},
 		PipewireCommand:   []string{"pw-dump", "--monitor", "--no-colors"},
-		MeetingURLs:       []string{`^https://teams\.microsoft\.com/`, `^https://teams\.cloud\.microsoft/`},
+		MeetingURLs:       []string{`^https://teams\.microsoft\.com/`, `^https://teams\.cloud\.microsoft/`, `^https://app\.slack\.com/`},
 		DeadGap:           Duration{3 * time.Minute},
 		BrowserApps:       []string{"brave", "chromium", "google-chrome", "chrome-", "microsoft-edge", "vivaldi", "firefox"},
 		TerminalApps: []string{"foot", "kitty", "Alacritty", "org.wezfurlong.wezterm", "com.mitchellh.ghostty",

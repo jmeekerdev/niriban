@@ -22,7 +22,22 @@ type focus struct {
 type tab struct {
 	url, title         string
 	audible, capturing bool
-	seen               time.Time // last tab report; tabs of a killed browser are never closed, only go quiet
+	seen               time.Time     // last tab report; tabs of a killed browser are never closed, only go quiet
+	since              time.Time     // when heard was last brought up to date
+	heard              time.Duration // sound played since the browser started recording
+}
+
+// setAudible folds the sound played so far into heard before changing state.
+func (t *tab) setAudible(on bool, at time.Time) {
+	t.heard = t.heardBy(at)
+	t.audible, t.since = on, at
+}
+
+func (t *tab) heardBy(at time.Time) time.Duration {
+	if t.audible {
+		return t.heard + at.Sub(t.since)
+	}
+	return t.heard
 }
 
 // proc is a shell or Claude session, linked to a terminal window through its ancestor PIDs.
@@ -61,10 +76,16 @@ func (w *world) apply(e event.Event) {
 	case "niri.unfocus":
 		w.focus = nil
 	case "pipewire.capture":
+		was := w.browserRecording()
 		if app := str(d, "app"); flag(d, "capturing") {
 			w.recording[app] = true
 		} else {
 			delete(w.recording, app)
+		}
+		if !was && w.browserRecording() {
+			for _, t := range w.tabs {
+				t.heard, t.since = 0, e.TS
+			}
 		}
 	case "browser.tab":
 		w.active[num(d, "window_id")] = num(d, "tab_id")
@@ -80,7 +101,8 @@ func (w *world) apply(e event.Event) {
 	case "browser.snapshot":
 		// The snapshot re-sends every audible and capturing tab right after.
 		for _, t := range w.tabs {
-			t.audible, t.capturing = false, false
+			t.setAudible(false, e.TS)
+			t.capturing = false
 		}
 		if id := num(d, "focused_window_id"); id >= 0 {
 			w.browserWin = id
@@ -125,7 +147,8 @@ func (w *world) tab(id int64) *tab {
 
 func (w *world) updateTab(d map[string]any, at time.Time) {
 	t := w.tab(num(d, "tab_id"))
-	t.url, t.title, t.audible, t.seen = str(d, "url"), str(d, "title"), flag(d, "audible"), at
+	t.url, t.title, t.seen = str(d, "url"), str(d, "title"), at
+	t.setAudible(flag(d, "audible"), at)
 }
 
 // tabIDs lists tab ids in a fixed order, so results never depend on map iteration.
@@ -135,16 +158,35 @@ func (w *world) tabIDs() []int64 {
 	return ids
 }
 
-// callTab picks the meeting-site tab a recording browser is most likely in: the last one reported, or -1.
-func (w *world) callTab() int64 {
+// callTab picks the meeting-site tab a recording browser is most likely in, or -1: the one that has
+// played the most sound during the recording, else the last one reported (Slack sits open all day).
+func (w *world) callTab(at time.Time) int64 {
 	best := int64(-1)
 	for _, id := range w.tabIDs() {
-		t := w.tabs[id]
-		if w.opt.meetingURL(t.url) && (best < 0 || t.seen.After(w.tabs[best].seen)) {
+		if t := w.tabs[id]; w.opt.meetingURL(t.url) && (best < 0 || w.louder(t, w.tabs[best], at)) {
 			best = id
 		}
 	}
 	return best
+}
+
+// huddle names the conversation of an open Slack huddle popup (an about:blank tab), or "".
+func (w *world) huddle() string {
+	for _, id := range w.tabIDs() {
+		if t := w.tabs[id]; t.url == "about:" {
+			if n := huddleName(t.title); n != "" {
+				return n
+			}
+		}
+	}
+	return ""
+}
+
+func (w *world) louder(a, b *tab, at time.Time) bool {
+	if ha, hb := a.heardBy(at), b.heardBy(at); ha != hb {
+		return ha > hb
+	}
+	return a.seen.After(b.seen)
 }
 
 func (w *world) shell(pid int64) *proc {

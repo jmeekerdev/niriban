@@ -210,7 +210,7 @@ remembers the extension by that path.
 The extension sends only origin + path, never query strings, fragments or
 page contents. Incognito tabs are never reported.
 
-On meeting sites (Teams, Google Meet, Zoom's web client) it also reports
+On meeting sites (Teams, Slack, Google Meet, Zoom's web client) it also reports
 whether the tab currently holds a microphone or camera, as a plain yes/no,
 which marks a call even when nobody else is talking. Reload any meeting tab
 that was already open when you installed or updated the extension.
@@ -218,7 +218,13 @@ that was already open when you installed or updated the extension.
 The daemon also watches PipeWire (through `pw-dump`) for apps recording from a
 mic or camera. A browser recording while a meeting-site tab is open counts as a
 call from its first second. This works even when a site opens the mic in a way
-the extension can't see, as Teams sometimes does.
+the extension can't see, as Teams sometimes does. With several meeting tabs
+open, the call is the one that has played the most sound since the recording
+started, so a Slack tab that sits open all day doesn't take over a Teams call.
+A Slack call is labeled "Meeting: Slack huddle: <conversation>", read from the
+huddle's popup window ("Meeting: Slack huddle" until the popup has a title); the
+main Slack tab's title shows the channel you're reading, not the huddle's. If you set
+`meeting_url_patterns` yourself, add `'^https://app\.slack\.com/'` to it.
 
 ---
 
@@ -378,7 +384,7 @@ min_report_minutes   = 10                  # contexts shorter than this fold int
 dead_gap             = "3m0s"              # a gap between events longer than this counts as off
 swayidle_command     = ["swayidle", "-w"]  # used when idle_source is swayidle, or auto without input idle
 pipewire_command     = ["pw-dump", "--monitor", "--no-colors"]  # mic/camera capture; [] disables
-meeting_url_patterns = ['^https://teams\.microsoft\.com/', '^https://teams\.cloud\.microsoft/']
+meeting_url_patterns = ['^https://teams\.microsoft\.com/', '^https://teams\.cloud\.microsoft/', '^https://app\.slack\.com/']
 redact_patterns      = []                  # extra regexes redacted from commands and prompts
 browser_app_ids      = ["brave", "chromium", "google-chrome", "chrome-", "microsoft-edge", "vivaldi", "firefox"]
 terminal_app_ids     = ["foot", "kitty", "Alacritty", "org.wezfurlong.wezterm", "com.mitchellh.ghostty",
