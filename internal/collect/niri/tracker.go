@@ -45,6 +45,10 @@ type message struct {
 	WindowFocusChanged *struct {
 		ID *uint64 `json:"id"`
 	} `json:"WindowFocusChanged"`
+	WorkspaceActivated *struct {
+		ID      uint64 `json:"id"`
+		Focused bool   `json:"focused"`
+	} `json:"WorkspaceActivated"`
 }
 
 // ChangeKind says whether a window appeared or went away.
@@ -111,6 +115,11 @@ func (t *Tracker) Apply(line []byte) ([]Change, error) {
 		}
 	case m.WindowFocusChanged != nil:
 		t.setFocus(m.WindowFocusChanged.ID)
+	case m.WorkspaceActivated != nil && m.WorkspaceActivated.Focused:
+		for id, ws := range t.workspaces {
+			ws.IsFocused = id == m.WorkspaceActivated.ID
+			t.workspaces[id] = ws
+		}
 	}
 	return nil, nil
 }
@@ -182,30 +191,36 @@ type Focus struct {
 	WorkspaceIdx  int
 	WorkspaceName string
 	Output        string
+	Empty         bool // no window has focus; only the workspace fields are set
 }
 
-// Focused returns the current focus, or nil when no window has focus.
+// Focused returns the focused window, else the focused workspace marked Empty, else nil.
 func (t *Tracker) Focused() *Focus {
-	if t.focused == nil {
-		return nil
-	}
-	w, ok := t.windows[*t.focused]
-	if !ok {
-		return nil
-	}
-	f := &Focus{WindowID: w.ID, AppID: deref(w.AppID), Title: deref(w.Title), Floating: w.IsFloating}
-	if w.PID != nil {
-		f.PID = *w.PID
-	}
-	if w.WorkspaceID != nil {
-		f.WorkspaceID = *w.WorkspaceID
-		if ws, ok := t.workspaces[*w.WorkspaceID]; ok {
-			f.WorkspaceIdx = ws.Idx
-			f.WorkspaceName = deref(ws.Name)
-			f.Output = deref(ws.Output)
+	if t.focused != nil {
+		if w, ok := t.windows[*t.focused]; ok {
+			f := &Focus{WindowID: w.ID, AppID: deref(w.AppID), Title: deref(w.Title), Floating: w.IsFloating}
+			if w.PID != nil {
+				f.PID = *w.PID
+			}
+			if w.WorkspaceID != nil {
+				f.setWorkspace(t.workspaces[*w.WorkspaceID])
+				f.WorkspaceID = *w.WorkspaceID
+			}
+			return f
 		}
 	}
-	return f
+	for _, ws := range t.workspaces {
+		if ws.IsFocused {
+			f := &Focus{Empty: true}
+			f.setWorkspace(ws)
+			return f
+		}
+	}
+	return nil
+}
+
+func (f *Focus) setWorkspace(ws Workspace) {
+	f.WorkspaceID, f.WorkspaceIdx, f.WorkspaceName, f.Output = ws.ID, ws.Idx, deref(ws.Name), deref(ws.Output)
 }
 
 func deref(s *string) string {

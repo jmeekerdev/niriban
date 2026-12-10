@@ -524,3 +524,17 @@ func TestTicketWorkspaceCreditsItsTicket(t *testing.T) {
 		"09:10:00-09:15:00 Terminal ?",
 	)
 }
+
+// An empty workspace named after a ticket still credits the ticket; other empty workspaces credit nothing.
+func TestEmptyTicketWorkspaceCreditsItsTicket(t *testing.T) {
+	evs := log("09:00:00", "09:15:00",
+		terminal("09:00:00"),
+		ev("09:05:00", "niri", "unfocus", kv{"workspace_name": "OPS-12"}),
+		ev("09:10:00", "niri", "unfocus", kv{"workspace_name": "scratch"}),
+	)
+	got := Build(evs, at("09:00:00"), at("09:15:00"), opts(t, nil))
+	check(t, got,
+		"09:00:00-09:05:00 Terminal ?",
+		"09:05:00-09:10:00 Workspace OPS-12 [OPS-12]",
+	)
+}

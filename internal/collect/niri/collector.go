@@ -93,9 +93,12 @@ func (c *Collector) session(ctx context.Context, out chan<- event.Event) error {
 
 func (c *Collector) focusEvent(f *Focus) event.Event {
 	e := event.Event{TS: c.Now(), Source: "niri", UID: event.UnknownUID}
-	if f == nil {
+	if f == nil || f.Empty {
 		e.Kind = "unfocus"
 		e.Data = map[string]any{}
+		if f != nil && f.WorkspaceName != "" {
+			e.Data["workspace_name"] = f.WorkspaceName
+		}
 		return e
 	}
 	e.Kind = "focus"

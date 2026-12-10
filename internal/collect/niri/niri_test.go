@@ -124,3 +124,21 @@ func TestTrackerCountsWindowsPerWorkspace(t *testing.T) {
 		t.Fatalf("workspaces %+v", ws)
 	}
 }
+
+func TestTrackerKnowsTheFocusedEmptyWorkspace(t *testing.T) {
+	tr := NewTracker()
+	apply(t, tr,
+		`{"WorkspacesChanged":{"workspaces":[{"id":1,"idx":1,"name":null,"output":"eDP-1","is_focused":true},{"id":2,"idx":2,"name":"OPS-12","output":"eDP-1"}]}}`,
+		`{"WindowsChanged":{"windows":[{"id":5,"title":"a","app_id":"foot","workspace_id":1,"is_focused":true}]}}`,
+		`{"WorkspaceActivated":{"id":2,"focused":true}}`,
+		`{"WindowFocusChanged":{"id":null}}`,
+	)
+	f := tr.Focused()
+	if f == nil || !f.Empty || f.WorkspaceID != 2 || f.WorkspaceName != "OPS-12" || f.Output != "eDP-1" {
+		t.Fatalf("empty workspace focus: %+v", f)
+	}
+	apply(t, tr, `{"WorkspaceActivated":{"id":1,"focused":true}}`, `{"WindowFocusChanged":{"id":5}}`)
+	if f := tr.Focused(); f.Empty || f.WindowID != 5 {
+		t.Fatalf("back on a window: %+v", f)
+	}
+}

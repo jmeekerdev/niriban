@@ -325,7 +325,8 @@ exists, it switches to it and reopens what you closed: every `launch` command if
 is empty, otherwise only those whose window is gone. niriban remembers which window each command
 opened until you log out. A command that opened no window of its own (such as `xdg-open` adding a
 tab) is only rerun on an empty workspace. Every window on a workspace named after a ticket counts
-toward that ticket, whatever it shows, though meetings and your own timers still win.
+toward that ticket, whatever it shows, though meetings and your own timers still win. So does
+sitting on the workspace with no window focused, shown as "Workspace OPS-12".
 
 `launch` is a list of commands, with `{key}`, `{url}`, `{dir}` and `{ai_user}` filled in.
 They start one at a time: each gets up to 10 seconds to open its window on the workspace before

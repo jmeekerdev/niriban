@@ -15,6 +15,7 @@ import (
 type focus struct {
 	appID, title string
 	workspace    string // niri workspace name; a ticket key credits everything on it
+	empty        bool   // no window focused: only the workspace is known
 	window, pid  int64
 	uid          int
 }
@@ -76,6 +77,9 @@ func (w *world) apply(e event.Event) {
 		w.focus = &focus{appID: str(d, "app_id"), title: str(d, "title"), workspace: str(d, "workspace_name"), window: num(d, "window_id"), pid: num(d, "pid"), uid: e.UID}
 	case "niri.unfocus":
 		w.focus = nil
+		if ws := str(d, "workspace_name"); ticketWorkspace(ws) != "" {
+			w.focus = &focus{workspace: ws, empty: true, uid: e.UID}
+		}
 	case "pipewire.capture":
 		was := w.browserRecording()
 		if app := str(d, "app"); flag(d, "capturing") {
@@ -232,6 +236,10 @@ func (w *world) context() Context {
 	f := w.focus
 	if f == nil {
 		return Context{}
+	}
+	if f.empty {
+		key := ticketWorkspace(f.workspace)
+		return Context{Label: "Workspace " + key, Task: key, Confidence: High}
 	}
 	subj := subject{AppID: f.appID, Title: f.title}
 	uid := f.uid
