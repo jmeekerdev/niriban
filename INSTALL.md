@@ -17,7 +17,7 @@ shell or idle daemon, and it ignores idle inhibitors such as video playback or
 a "keep awake" toggle. `swayidle` is only needed as a fallback on compositors
 without that protocol.
 
-Choose **A (NixOS / home-manager)** or **B (any distro)**, then continue with
+Choose **A (NixOS / home-manager)**, **A2 (NixOS without flakes)** or **B (any distro)**, then continue with
 **Browser extension** and **Verify**.
 
 ---
@@ -89,6 +89,46 @@ prints nothing and always exits 0, so it never affects Claude.
 
 ---
 
+## A2. NixOS without flakes
+
+In `configuration.nix` (or a file it imports), fetch a release tag and define the
+user service yourself:
+
+```nix
+{ pkgs, ... }:
+let
+  tag = "v0.9.0";   # a release tag from this repo
+  nirisrc = builtins.fetchTarball {
+    url = "https://github.com/jmeekerdev/niriban/archive/${tag}.tar.gz";
+    sha256 = "...";  # nix-prefetch-url --unpack <the url above>
+  };
+  niriban = pkgs.callPackage "${nirisrc}/nix/package.nix" { };
+in {
+  imports = [ "${nirisrc}/nix/nixos-module.nix" ];   # optional: the shared directory (A.2)
+
+  environment.systemPackages = [ niriban ];
+
+  systemd.user.services.niriban = {
+    description = "niriban work tracker";
+    wantedBy = [ "graphical-session.target" ];
+    partOf = [ "graphical-session.target" ];
+    after = [ "graphical-session.target" ];
+    serviceConfig = {
+      ExecStart = "${niriban}/bin/niriban daemon";
+      Restart = "on-failure";
+      RestartSec = 5;
+    };
+  };
+}
+```
+
+`systemd.user.services` applies to every user; on a shared machine add
+`unitConfig.ConditionUser = "<you>";`. Rebuild, then run `niriban init --no-systemd` once
+for the config file and extension token, and add the shell hooks from **B.4** by hand.
+For the desktop shell as well, see `shell/README.md`.
+
+---
+
 ## B. Any distro (static binary)
 
 ### 1. Prerequisites
@@ -140,6 +180,9 @@ niriban init
 This writes `~/.config/niriban/config.toml`, creates the extension token at
 `~/.config/niriban/token` (mode 0600), and installs
 `~/.config/systemd/user/niriban.service`. It then prints the remaining steps.
+The unit runs the binary at the path `init` was run from; if you move or reinstall
+the binary elsewhere, run `niriban init` again. On NixOS use `--no-systemd`: the path
+would be a Nix store path that later rebuilds leave behind (see **A** or **A2**).
 
 ```sh
 systemctl --user daemon-reload
@@ -235,6 +278,8 @@ main Slack tab's title shows the channel you're reading, not the huddle's. If yo
 - **NixOS:** `nix flake update niriban` in your configuration, then rebuild. If
   you pinned a release, change the tag first. Every push to `main` is a tagged
   release, listed under the repo's tags.
+- **NixOS without flakes:** change `tag`, put the new `nix-prefetch-url --unpack` hash
+  in `sha256`, and rebuild. The services restart by themselves.
 - **go install:** run the same `go install …@latest` again.
 - **From a clone:** `git pull`, rebuild with the same `go build` command, then
   reload the extension from `brave://extensions` if `extension/` changed.

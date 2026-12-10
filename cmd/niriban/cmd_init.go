@@ -89,7 +89,7 @@ func writeUnit() error {
 		self = resolved
 	}
 	if strings.HasPrefix(self, "/nix/store/") {
-		fmt.Println("note: binary is in the Nix store; prefer the flake's home-manager module so the unit tracks upgrades")
+		fmt.Println("note: the binary is in the Nix store, so this unit will not follow upgrades; define the service in your NixOS or home-manager config instead (INSTALL.md, A or A2), or rerun with --no-systemd")
 	}
 	dir := filepath.Join(filepath.Dir(config.DefaultPaths().ConfigDir), "systemd", "user")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

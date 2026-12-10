@@ -51,7 +51,7 @@ idle setup. The shell locks on idle itself (Settings → Session).
 
 ### NixOS without flakes
 
-In `configuration.nix`, fetch a release tag and define the user service yourself:
+In `configuration.nix`, fetch a release tag and define the user services yourself:
 
 ```nix
 { pkgs, ... }:
@@ -69,6 +69,19 @@ in {
   environment.systemPackages = [ niriban niriban-shell ];
   fonts.packages = niriban-shell.fonts;              # Inter + JetBrains Mono
 
+  # The daemon: the shell shows live status only while it runs.
+  systemd.user.services.niriban = {
+    description = "niriban work tracker";
+    wantedBy = [ "graphical-session.target" ];
+    partOf = [ "graphical-session.target" ];
+    after = [ "graphical-session.target" ];
+    serviceConfig = {
+      ExecStart = "${niriban}/bin/niriban daemon";
+      Restart = "on-failure";
+      RestartSec = 5;
+    };
+  };
+
   systemd.user.services.niriban-shell = {
     description = "niriban desktop shell";
     wantedBy = [ "graphical-session.target" ];
@@ -85,8 +98,9 @@ in {
 
 - `systemd.user.services` applies to every user. On a shared machine, add
   `unitConfig.ConditionUser = "<you>";` so only your session starts it.
-- The shell shows live status only while the niriban daemon runs. Without
-  home-manager it needs a user service of its own; copy the one in `nix/hm-module.nix`.
+- Both services restart on a rebuild that changes the tag. Don't also keep a
+  `~/.config/systemd/user/niriban.service` (as `niriban init` writes): it overrides
+  the one above and stays on the version it was written for.
 - The lock screen authenticates through the `login` PAM service, which NixOS has by default.
 - To update, change `tag`, run `nix-prefetch-url --unpack` on the new URL, paste
   the hash into `sha256`, and rebuild. Without `sha256` the download is not pinned
