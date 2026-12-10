@@ -184,7 +184,10 @@ func TestStateCarriesNudges(t *testing.T) {
 	tr := tracker(t)
 	asked := ""
 	tr.Nudge(nudge.Config{AwayMin: 5 * time.Minute, AwayMax: time.Hour, Fresh: 30 * time.Minute,
-		DayStart: 8 * time.Hour, DayEnd: 17 * time.Hour}, func(d string) int { asked = d; return 3 })
+		DayStart: 8 * time.Hour, DayEnd: 17 * time.Hour}, Sources{Plan: func(d string) []nudge.PlanTask {
+		asked = d
+		return []nudge.PlanTask{{ID: 1, Title: "a"}, {ID: 2, Title: "b"}, {ID: 3, Title: "c"}}
+	}})
 	tr.Add(beats(at(9, 0), at(17, 10))...)
 	tr.Add(focus(at(9, 0), "foot", "zsh"),
 		event.Event{TS: at(10, 0), Source: "idle", Kind: "start", Data: map[string]any{}},
@@ -200,6 +203,25 @@ func TestStateCarriesNudges(t *testing.T) {
 	}
 	if s := tr.State(at(17, 5)); len(s.Prompts) != 1 || s.Prompts[0].Open != 3 || asked != "2026-12-07" {
 		t.Fatalf("eod %+v (asked %q)", s.Prompts, asked)
+	}
+}
+
+func TestOptionalPromptKeepsItsTurnThenStaysIgnored(t *testing.T) {
+	tr := tracker(t)
+	tr.Nudge(nudge.Config{Fresh: 30 * time.Minute, DayStart: 8 * time.Hour, DayEnd: 17 * time.Hour,
+		Gap: 45 * time.Minute, Long: 2 * time.Hour}, Sources{})
+	tr.Add(beats(at(9, 0), at(12, 0))...)
+	tr.Add(event.Event{TS: at(9, 0), Source: "manual", Kind: "start", Data: map[string]any{"label": "Ticket OPS-1", "task": "OPS-1"}})
+
+	first := tr.State(at(11, 1)).Prompts
+	if len(first) != 1 || first[0].Kind != "long" || !first[0].Shown.Equal(at(11, 1)) {
+		t.Fatalf("prompts %+v", first)
+	}
+	if p := tr.State(at(11, 20)).Prompts; len(p) != 1 || !p[0].Shown.Equal(at(11, 1)) {
+		t.Fatalf("still showing %+v", p)
+	}
+	if p := tr.State(at(11, 40)).Prompts; len(p) != 0 {
+		t.Fatalf("ignored, shown again: %+v", p)
 	}
 }
 

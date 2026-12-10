@@ -31,3 +31,15 @@ func TestWebReviewOpensTheEndOfDayReview(t *testing.T) {
 		t.Fatalf("%v %q", err, opened)
 	}
 }
+
+func TestWebViewOpensAView(t *testing.T) {
+	var opened string
+	d := webDeps{addr: "127.0.0.1:47321", token: func() (string, error) { return "tok", nil },
+		open: func(url string) error { opened = url; return nil }}
+	if err := webRun(d, []string{"-open", "-view", "day"}); err != nil || opened != "http://127.0.0.1:47321/login?t=tok#day" {
+		t.Fatalf("%v %q", err, opened)
+	}
+	if err := webRun(d, []string{"-view", "settings"}); err == nil {
+		t.Fatal("unknown view accepted")
+	}
+}

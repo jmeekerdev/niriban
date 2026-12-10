@@ -1,6 +1,7 @@
 package nudge
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/jmeekerdev/niriban/internal/event"
@@ -8,7 +9,7 @@ import (
 
 func TestAnswerAwayLogsTheTime(t *testing.T) {
 	id := AwayID(at(10, 0), at(10, 25))
-	ws, err := Answer(id, "people", "Sam: db access")
+	ws, err := Answer(id, "people", "Sam: db access", at(10, 30))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +22,7 @@ func TestAnswerAwayLogsTheTime(t *testing.T) {
 	}
 	assertDismiss(t, ws[1], id, "people")
 
-	ws, _ = Answer(id, "meeting", "")
+	ws, _ = Answer(id, "meeting", "", at(10, 30))
 	if ws[0].Data["meeting"] != true || ws[0].Data["label"] != "Meeting" {
 		t.Fatalf("meeting entry %+v", ws[0].Data)
 	}
@@ -30,7 +31,7 @@ func TestAnswerAwayLogsTheTime(t *testing.T) {
 func TestAnswerBreakOrIgnoreOnlyDismisses(t *testing.T) {
 	id := AwayID(at(10, 0), at(10, 25))
 	for _, c := range []string{"break", "ignore"} {
-		ws, err := Answer(id, c, "")
+		ws, err := Answer(id, c, "", at(10, 30))
 		if err != nil || len(ws) != 1 {
 			t.Fatalf("%s: %+v %v", c, ws, err)
 		}
@@ -39,7 +40,7 @@ func TestAnswerBreakOrIgnoreOnlyDismisses(t *testing.T) {
 }
 
 func TestAnswerEndOfDay(t *testing.T) {
-	ws, err := Answer("eod:2026-12-10", "done", "")
+	ws, err := Answer("eod:2026-12-10", "done", "", at(17, 5))
 	if err != nil || len(ws) != 1 {
 		t.Fatalf("%+v %v", ws, err)
 	}
@@ -47,16 +48,19 @@ func TestAnswerEndOfDay(t *testing.T) {
 }
 
 func TestAnswerRejectsNonsense(t *testing.T) {
-	for _, a := range [][2]string{{"away:1-2", "dance"}, {"away:x", "break"}, {"away:5-2", "break"}, {"lunch:1", "done"}, {"eod:2026-12-10", "people"}} {
-		if _, err := Answer(a[0], a[1], ""); err == nil {
+	for _, a := range [][2]string{{"away:1-2", "dance"}, {"away:x", "break"}, {"away:5-2", "break"}, {"lunch:1", "done"},
+		{"eod:2026-12-10", "people"}, {"untasked:1", "task:not a key"}, {"long:1", "task:OPS-1"}, {"defer:1:3", "plan"},
+		{"untasked:x", "task:OPS-1"}, {"untasked:99999999999999", "task:OPS-1"}} {
+		if _, err := Answer(a[0], a[1], "", at(10, 30)); err == nil {
 			t.Errorf("%v: no error", a)
 		}
 	}
 }
 
 func TestAnswerEventsPassTheSchema(t *testing.T) {
-	ws, _ := Answer(AwayID(at(10, 0), at(10, 25)), "people", "note")
-	for _, w := range ws {
+	ws, _ := Answer(AwayID(at(10, 0), at(10, 25)), "people", "note", at(10, 30))
+	more, _ := Answer(fmt.Sprintf("untasked:%d", at(10, 0).UnixMilli()), "task:OPS-1", "", at(10, 30))
+	for _, w := range append(ws, more...) {
 		e := event.Event{Source: w.Source, Kind: w.Kind, Data: w.Data}
 		if err := event.Validate(&e); err != nil {
 			t.Fatalf("%s.%s: %v", w.Source, w.Kind, err)
@@ -64,13 +68,55 @@ func TestAnswerEventsPassTheSchema(t *testing.T) {
 	}
 }
 
-func TestDismissed(t *testing.T) {
+func TestAnswersKeepTheLatestChoiceAndItsTime(t *testing.T) {
 	evs := []event.Event{
-		{Source: "nudge", Kind: "dismiss", Data: map[string]any{"id": "eod:2026-12-10", "choice": "done"}},
-		{Source: "manual", Kind: "stop", Data: map[string]any{}},
+		{TS: at(11, 0), Source: "nudge", Kind: "dismiss", Data: map[string]any{"id": "drift:2026-12-10", "choice": "later"}},
+		{TS: at(12, 0), Source: "nudge", Kind: "dismiss", Data: map[string]any{"id": "drift:2026-12-10", "choice": "fine"}},
+		{TS: at(12, 1), Source: "manual", Kind: "stop", Data: map[string]any{}},
 	}
-	if d := Dismissed(evs); !d["eod:2026-12-10"] || len(d) != 1 {
-		t.Fatalf("dismissed %v", d)
+	a := Answers(evs)
+	if len(a) != 1 || a["drift:2026-12-10"] != (Answered{At: at(12, 0), Choice: "fine"}) {
+		t.Fatalf("answers %+v", a)
+	}
+}
+
+func TestAnswerUntaskedCreditsTheTicketUpToNow(t *testing.T) {
+	id := fmt.Sprintf("untasked:%d", at(10, 0).UnixMilli())
+	ws, err := Answer(id, "task:OPS-7", "", at(10, 40))
+	if err != nil || len(ws) != 2 {
+		t.Fatalf("%+v %v", ws, err)
+	}
+	d := ws[0].Data
+	if d["from_ms"] != at(10, 0).UnixMilli() || d["to_ms"] != at(10, 40).UnixMilli() || d["task"] != "OPS-7" || d["label"] != "OPS-7" {
+		t.Fatalf("entry %+v", d)
+	}
+	assertDismiss(t, ws[1], id, "task:OPS-7")
+	if ws, _ := Answer(id, "ignore", "", at(10, 40)); len(ws) != 1 {
+		t.Fatalf("ignore logs time: %+v", ws)
+	}
+}
+
+func TestEffects(t *testing.T) {
+	dismiss := func(id, choice string) event.Event {
+		return event.Event{Source: "nudge", Kind: "dismiss", Data: map[string]any{"id": id, "choice": choice}}
+	}
+	cases := []struct {
+		e    event.Event
+		want Effect
+		ok   bool
+	}{
+		{dismiss("defer:7:3", "drop"), Effect{7, "drop"}, true},
+		{dismiss("defer:7:3", "first"), Effect{7, "first"}, true},
+		{dismiss("stalled:9:2026-12-01", "plan"), Effect{9, "plan"}, true},
+		{dismiss("defer:7:3", "keep"), Effect{}, false},
+		{dismiss("defer:7:3", "plan"), Effect{}, false},
+		{dismiss("eod:2026-12-10", "done"), Effect{}, false},
+		{event.Event{Source: "manual", Kind: "stop", Data: map[string]any{"id": "defer:7:3", "choice": "drop"}}, Effect{}, false},
+	}
+	for _, c := range cases {
+		if got, ok := EffectOf(c.e); got != c.want || ok != c.ok {
+			t.Errorf("%v: %+v %v", c.e.Data, got, ok)
+		}
 	}
 }
 

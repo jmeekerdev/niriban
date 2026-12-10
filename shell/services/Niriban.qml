@@ -111,17 +111,16 @@ Singleton {
 
     Timer { id: reload; interval: 1500; onTriggered: root.loadSegments() }
 
-    // Prompts (an absence, the end of the day); answered ones hide at once, before the stream drops them.
+    // Prompts (see package nudge); answered ones hide at once, before the stream drops them.
     readonly property var prompts: (state?.prompts ?? []).filter(p => !answered.includes(p.id))
     property var answered: []
 
+    // answer sends a choice from the prompt, first opening the web view it names (the review, the day, the board).
     function answer(id, choice) {
         answered = answered.concat([id]);
-        if (choice === "review") {
-            run(["web", "-open", "-review"]);
-            choice = "done";
-        }
-        run(["nudge", "answer", id, choice]);
+        if (choice.open)
+            run(["web", "-open", "-view", choice.open]);
+        run(["nudge", "answer", id, choice.id]);
     }
 
     // run starts a fire-and-forget niriban command; each gets its own process so none is dropped.

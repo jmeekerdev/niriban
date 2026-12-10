@@ -38,13 +38,20 @@ type Config struct {
 	Nudges            Nudges   `toml:"nudges"`
 }
 
-// Nudges bounds when niriban asks about absences and the end of the day.
+// Nudges bounds when niriban asks questions; a zero check, midday or stalled_days turns that prompt off.
 type Nudges struct {
-	Enabled  bool     `toml:"enabled"`
-	AwayMin  Duration `toml:"away_min"` // ask about absences at least this long...
-	AwayMax  Duration `toml:"away_max"` // ...and no longer
-	DayStart Clock    `toml:"day_start"`
-	DayEnd   Clock    `toml:"day_end"` // the end-of-day review is offered from here
+	Enabled       bool     `toml:"enabled"`
+	AwayMin       Duration `toml:"away_min"` // ask about absences at least this long...
+	AwayMax       Duration `toml:"away_max"` // ...and no longer
+	DayStart      Clock    `toml:"day_start"`
+	DayEnd        Clock    `toml:"day_end"` // the end-of-day review is offered from here
+	Gap           Duration `toml:"gap"`     // between check-ins and plan prompts
+	QuietStart    Clock    `toml:"quiet_start"`
+	QuietEnd      Clock    `toml:"quiet_end"`      // no prompts from quiet_start until here; unset means none
+	Midday        Clock    `toml:"midday"`         // the drift check
+	CheckLong     Duration `toml:"check_long"`     // "still on it?" after this long on one task
+	CheckUntasked Duration `toml:"check_untasked"` // "what is this?" after this long on no task
+	StalledDays   int      `toml:"stalled_days"`   // a ticket untouched this many days is stalled
 }
 
 func (n Nudges) validate() error {
@@ -55,6 +62,10 @@ func (n Nudges) validate() error {
 		return errors.New("nudges.away_max must be longer than away_min")
 	case n.DayEnd.Duration <= n.DayStart.Duration:
 		return errors.New("nudges.day_end must be after day_start")
+	case n.QuietEnd.Duration < n.QuietStart.Duration:
+		return errors.New("nudges.quiet_end must be after quiet_start")
+	case n.Gap.Duration < 0 || n.CheckLong.Duration < 0 || n.CheckUntasked.Duration < 0 || n.StalledDays < 0:
+		return errors.New("nudges: gap, check_long, check_untasked and stalled_days must not be negative")
 	}
 	return nil
 }
@@ -218,7 +229,9 @@ func Default() Config {
 			{"alacritty", "--working-directory", "{dir}", "-e", "sudo", "-iu", "{ai_user}", "--", "sh", "-c", `cd '{dir}' && exec "$SHELL" -l`},
 		}},
 		Nudges: Nudges{Enabled: true, AwayMin: Duration{5 * time.Minute}, AwayMax: Duration{time.Hour},
-			DayStart: Clock{8 * time.Hour}, DayEnd: Clock{17 * time.Hour}},
+			DayStart: Clock{8 * time.Hour}, DayEnd: Clock{17 * time.Hour}, Gap: Duration{45 * time.Minute},
+			Midday: Clock{13 * time.Hour}, CheckLong: Duration{2 * time.Hour}, CheckUntasked: Duration{20 * time.Minute},
+			StalledDays: 3},
 	}
 }
 

@@ -227,16 +227,19 @@ func TestJiraCommandsFillPlaceholders(t *testing.T) {
 func TestNudgeSettings(t *testing.T) {
 	n := Default().Nudges
 	if !n.Enabled || n.AwayMin.Duration != 5*time.Minute || n.AwayMax.Duration != time.Hour ||
-		n.DayStart.Duration != 8*time.Hour || n.DayEnd.Duration != 17*time.Hour {
+		n.DayStart.Duration != 8*time.Hour || n.DayEnd.Duration != 17*time.Hour || n.Gap.Duration != 45*time.Minute ||
+		n.Midday.Duration != 13*time.Hour || n.CheckLong.Duration != 2*time.Hour || n.CheckUntasked.Duration != 20*time.Minute ||
+		n.StalledDays != 3 || n.QuietEnd.Duration != 0 {
 		t.Fatalf("defaults %+v", n)
 	}
 	path := filepath.Join(t.TempDir(), "c.toml")
-	os.WriteFile(path, []byte("[nudges]\nday_end = \"16:30\"\naway_min = \"10m\"\n"), 0o600)
+	os.WriteFile(path, []byte("[nudges]\nday_end = \"16:30\"\naway_min = \"10m\"\nquiet_start = \"12:00\"\nquiet_end = \"13:00\"\ncheck_untasked = \"0s\"\n"), 0o600)
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Nudges.DayEnd.Duration != 16*time.Hour+30*time.Minute || cfg.Nudges.AwayMin.Duration != 10*time.Minute {
+	if cfg.Nudges.DayEnd.Duration != 16*time.Hour+30*time.Minute || cfg.Nudges.AwayMin.Duration != 10*time.Minute ||
+		cfg.Nudges.QuietStart.Duration != 12*time.Hour || cfg.Nudges.QuietEnd.Duration != 13*time.Hour || cfg.Nudges.CheckUntasked.Duration != 0 {
 		t.Fatalf("loaded %+v", cfg.Nudges)
 	}
 	if b, _ := cfg.Nudges.DayEnd.MarshalText(); string(b) != "16:30" {
@@ -249,6 +252,10 @@ func TestValidateNudges(t *testing.T) {
 		"end before start": func(n *Nudges) { n.DayEnd = n.DayStart },
 		"max below min":    func(n *Nudges) { n.AwayMax = n.AwayMin },
 		"no minimum":       func(n *Nudges) { n.AwayMin.Duration = 0 },
+		"quiet backwards":  func(n *Nudges) { n.QuietStart.Duration, n.QuietEnd.Duration = 13*time.Hour, 12*time.Hour },
+		"negative gap":     func(n *Nudges) { n.Gap.Duration = -time.Minute },
+		"negative check":   func(n *Nudges) { n.CheckLong.Duration = -time.Minute },
+		"negative stalled": func(n *Nudges) { n.StalledDays = -1 },
 	} {
 		c := Default()
 		mod(&c.Nudges)

@@ -22,8 +22,11 @@ const current = {
 }[scenario];
 const ago = min => new Date(Date.now() - min * 60000).toISOString();
 const prompts = scenario !== "nudge" ? undefined : [
-  { id: "away:1-2", kind: "away", from: ago(27), to: ago(2), sec: 25 * 60, resume: { label: "Terminal: niriban", task: "OPS-412", sec: 96 * 60 } },
-  { id: "eod:" + now().slice(0, 10), kind: "eod", open: 2 },
+  { id: "away:1-2", kind: "away", from: ago(27), to: ago(2), sec: 25 * 60, resume: { label: "Terminal: niriban", task: "OPS-412", sec: 96 * 60 },
+    choices: [{ id: "people", label: "Drop-in / 1:1" }, { id: "meeting", label: "Meeting" }, { id: "break", label: "Break" }, { id: "ignore", label: "Ignore" }] },
+  { id: "defer:7:4", kind: "defer", count: 4, task: { id: 7, key: "OPS-7", title: "Rotate the backup keys" },
+    choices: [{ id: "first", label: "Do it first" }, { id: "drop", label: "Drop" }, { id: "keep", label: "Keep" },
+      { id: "later", label: "Later" }, { id: "today", label: "Not today" }] },
 ];
 const state = () => ({ at: now(), day: now().slice(0, 10), current: current ? { ...current, since: now() } : null, today, prompts });
 

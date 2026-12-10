@@ -1,18 +1,33 @@
-// What a prompt from the daemon's state stream says and offers (see package nudge).
+// What a prompt from the daemon's state stream says; its answers come with it (see package nudge).
 import { dur } from "./format.mjs";
 
 const ticket = /^[A-Z][A-Z0-9]+-\d+$/;
 
-// promptView turns a prompt into a title, body, answer buttons and an optional resume line; hm formats an ISO time.
+// choiceIcons gives each answer an icon; task:KEY answers use "task".
+export const choiceIcons = {
+  people: "user", meeting: "video", break: "coffee", ignore: "x", review: "list", done: "moon", yes: "check",
+  fix: "sliders", board: "list", fine: "check", first: "play", drop: "trash", keep: "check", plan: "plus",
+  later: "clock", today: "moon", task: "target",
+};
+
+const taskLine = t => t ? [t.key, t.title].filter(Boolean).join(" ") : "";
+
+const views = {
+  away: (p, hm) => ({ icon: "coffee", title: `You were away ${dur(p.sec)}`, body: `${hm(p.from)}–${hm(p.to)}. What was it?` }),
+  eod: p => ({ icon: "moon", title: "End of the day", body: `${p.open} planned item${p.open === 1 ? " is" : "s are"} still open.` }),
+  long: (p, hm) => ({ icon: "clock", title: `Still on ${p.task?.key || p.task?.title}?`, body: `${dur(p.sec)} since ${hm(p.from)}.` }),
+  untasked: (p, hm) => ({ icon: "target", title: `${dur(p.sec)} on no task`, body: `Since ${hm(p.from)}. Was it one of these?` }),
+  drift: p => ({ icon: "target", title: "Midday check", body: `${p.count} planned, ${p.touched ?? 0} touched, ~${dur(p.sec)} left.` }),
+  defer: p => ({ icon: "calendar", title: `Put off ${p.count} days`, body: taskLine(p.task) }),
+  stalled: p => ({ icon: "warn", title: `Untouched for ${p.count} days`, body: taskLine(p.task) }),
+};
+
+// promptView turns a prompt into an icon, title, body, answer buttons and an optional resume line; hm formats an ISO time.
 export function promptView(p, hm) {
-  if (p.kind === "eod") {
-    return { icon: "moon", title: "End of the day", resume: null,
-      body: `${p.open} planned item${p.open === 1 ? " is" : "s are"} still open.`,
-      choices: [{ id: "review", label: "Review" }, { id: "done", label: "Not today" }] };
-  }
+  const v = (views[p.kind] ?? views.away)(p, hm);
+  const choices = (p.choices ?? []).map(c => Object.assign({}, c,
+    { icon: choiceIcons[c.open === "review" ? "review" : c.id.startsWith("task:") ? "task" : c.id] ?? "check" }));
   const r = p.resume;
-  return { icon: "coffee", title: `You were away ${dur(p.sec)}`, body: `${hm(p.from)}–${hm(p.to)}. What was it?`,
-    choices: [{ id: "people", label: "Drop-in / 1:1" }, { id: "meeting", label: "Meeting" },
-      { id: "break", label: "Break" }, { id: "ignore", label: "Ignore" }],
-    resume: r ? { text: `Before that: ${r.task || r.label} · ${dur(r.sec)}`, key: ticket.test(r.task ?? "") ? r.task : "" } : null };
+  return Object.assign(v, { choices,
+    resume: r ? { text: `Before that: ${r.task || r.label} · ${dur(r.sec)}`, key: ticket.test(r.task ?? "") ? r.task : "" } : null });
 }

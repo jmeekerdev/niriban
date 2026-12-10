@@ -45,6 +45,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:47399", "listen address")
 	dir := flag.String("dir", "", "data directory (default: a new temp dir)")
 	nudges := flag.Bool("nudges", false, "seed an absence and a working day that has just ended, to show both prompts")
+	planNudges := flag.Bool("plan-nudges", false, "ask about the task carried over four days (the deferral prompt)")
 	flag.Parse()
 	if *dir == "" {
 		*dir, _ = os.MkdirTemp("", "niriban-webdev")
@@ -69,6 +70,8 @@ func main() {
 	seedWeek(add, st)
 	if *nudges {
 		seedNudges(tr, add, st)
+	} else if *planNudges {
+		seedPlanNudges(tr, add, st)
 	}
 	go live.Run(context.Background(), tr, hub, 5*time.Second)
 
@@ -138,13 +141,30 @@ func seedNudges(tr *live.Tracker, add func(...event.Event), st *store.Store) {
 	now := time.Now()
 	mid := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	tr.Nudge(nudge.Config{AwayMin: 5 * time.Minute, AwayMax: time.Hour, Fresh: 30 * time.Minute,
-		DayEnd: now.Add(-35 * time.Minute).Sub(mid)}, func(day string) int {
+		DayEnd: now.Add(-35 * time.Minute).Sub(mid)}, live.Sources{Plan: func(day string) []nudge.PlanTask {
 		n, _ := st.OpenPlanned(context.Background(), day)
-		return n
-	})
+		return make([]nudge.PlanTask, n) // only the count of open tasks matters after the day ends
+	}})
 	ev := func(ago time.Duration, source, kind string, data map[string]any) event.Event {
 		return event.Event{TS: now.Add(-ago), Source: source, Kind: kind, UID: os.Getuid(), Data: data}
 	}
 	add(ev(40*time.Minute, "idle", "start", map[string]any{}), ev(5*time.Minute, "idle", "end", map[string]any{}),
 		ev(5*time.Minute, "manual", "start", map[string]any{"label": "Write notes", "task": "", "meeting": false}))
+}
+
+// seedPlanNudges keeps the working day open on a timer, so plan prompts such as the deferral one appear.
+func seedPlanNudges(tr *live.Tracker, add func(...event.Event), st *store.Store) {
+	ctx := context.Background()
+	tr.Nudge(nudge.Config{Fresh: 30 * time.Minute, DayEnd: 24*time.Hour - time.Minute, Gap: 45 * time.Minute},
+		live.Sources{Plan: func(day string) []nudge.PlanTask {
+			st.CarryOver(ctx, day)
+			items, _ := st.Plan(ctx, day)
+			var out []nudge.PlanTask
+			for _, it := range items {
+				t, _ := st.Task(ctx, it.TaskID)
+				out = append(out, nudge.PlanTask{ID: t.ID, Key: t.Key, Title: t.Title, Deferrals: it.Deferrals, Done: !t.Done.IsZero()})
+			}
+			return out
+		}})
+	add(event.Event{TS: time.Now(), Source: "manual", Kind: "start", UID: os.Getuid(), Data: map[string]any{"label": "Write notes"}})
 }

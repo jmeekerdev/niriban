@@ -99,3 +99,28 @@ func TestEventsOfKindSince(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestLastWorkedByWorkspaceOrTask(t *testing.T) {
+	s, _ := openTemp(t)
+	ctx := context.Background()
+	at := func(h int) time.Time { return time.UnixMilli(1_800_000_000_000).Add(time.Duration(h) * time.Hour) }
+	ev := func(h int, data map[string]any) event.Event {
+		return event.Event{TS: at(h), Source: "niri", Kind: "focus", Data: data}
+	}
+	if err := s.Insert(ctx,
+		ev(1, map[string]any{"workspace_name": "OPS-1"}),
+		ev(2, map[string]any{"workspace_name": "OPS-1"}),
+		ev(3, map[string]any{"task": "OPS-2", "label": "x"}),
+		ev(4, map[string]any{"workspace_name": "OPS-9"}),
+		ev(9, map[string]any{"workspace_name": "OPS-1"}), // after the window
+	); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.LastWorked(ctx, []string{"OPS-1", "OPS-2", "OPS-3"}, at(0), at(5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || !got["OPS-1"].Equal(at(2)) || !got["OPS-2"].Equal(at(3)) {
+		t.Fatalf("last worked %v", got)
+	}
+}

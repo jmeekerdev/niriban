@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/jmeekerdev/niriban/internal/event"
@@ -206,4 +207,31 @@ func (s *Store) Prune(ctx context.Context, before time.Time) (int64, error) {
 		return 0, err
 	}
 	return res.RowsAffected()
+}
+
+// LastWorked finds, for each key, the latest event in [from, to) that names it as its workspace or task.
+func (s *Store) LastWorked(ctx context.Context, keys []string, from, to time.Time) (map[string]time.Time, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT COALESCE(json_extract(data, '$.workspace_name'), ''),
+			COALESCE(json_extract(data, '$.task'), ''), MAX(ts_ms)
+		FROM events WHERE ts_ms >= ? AND ts_ms < ? GROUP BY 1, 2`, from.UnixMilli(), to.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var (
+			ws, task string
+			ms       int64
+		)
+		if err := rows.Scan(&ws, &task, &ms); err != nil {
+			return nil, err
+		}
+		for _, k := range []string{ws, task} {
+			if k != "" && slices.Contains(keys, k) && time.UnixMilli(ms).After(out[k]) {
+				out[k] = time.UnixMilli(ms)
+			}
+		}
+	}
+	return out, rows.Err()
 }

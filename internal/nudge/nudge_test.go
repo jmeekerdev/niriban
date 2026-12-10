@@ -63,7 +63,7 @@ func TestAwayPromptHeldBack(t *testing.T) {
 		"too long":          func(in *Input) { in.Away[0].Start = at(9, 20) },
 		"stale":             func(in *Input) { in.Now = at(11, 0) },
 		"before the day":    func(in *Input) { in.Away[0] = attrib.Span{Start: at(7, 30), End: at(7, 55)}; in.Now = at(8, 0) },
-		"answered":          func(in *Input) { in.Dismissed = map[string]bool{AwayID(at(10, 0), at(10, 25)): true} },
+		"answered":          func(in *Input) { in.Answered = answered(AwayID(at(10, 0), at(10, 25)), at(10, 26), "break") },
 		"credited (a call)": func(in *Input) { in.Segments = append(in.Segments, seg(at(10, 0), at(10, 25), "Meeting", "")) },
 	}
 	for name, change := range cases {
@@ -85,26 +85,38 @@ func TestAwayPromptCoversOnlyTheUncreditedPart(t *testing.T) {
 }
 
 func TestEndOfDayReview(t *testing.T) {
-	open := 2
-	in := Input{Now: at(17, 5), Current: &Current{Label: "App: Mail"}, OpenPlan: func() int { return open }}
+	plan := []PlanTask{{ID: 1, Title: "a"}, {ID: 2, Title: "b"}, {ID: 3, Title: "c", Done: true}}
+	in := Input{Now: at(17, 5), Current: &Current{Label: "App: Mail"}, Plan: func() []PlanTask { return plan }}
 	p := cfg.Prompts(in)
 	if len(p) != 1 || p[0].Kind != "eod" || p[0].ID != "eod:2026-12-10" || p[0].Open != 2 {
 		t.Fatalf("prompts %+v", p)
 	}
-	in.Dismissed = map[string]bool{"eod:2026-12-10": true}
+	in.Answered = answered("eod:2026-12-10", at(17, 6), "done")
 	if p := cfg.Prompts(in); len(p) != 0 {
 		t.Fatalf("dismissed: %+v", p)
 	}
-	in.Dismissed, open = nil, 0
+	in.Answered, plan = nil, plan[2:]
 	if p := cfg.Prompts(in); len(p) != 0 {
 		t.Fatalf("nothing open: %+v", p)
 	}
 }
 
-func TestEndOfDayWaitsForTheEndAndAsksNoStoreBefore(t *testing.T) {
+func TestEndOfDayWaitsForTheEnd(t *testing.T) {
 	in := Input{Now: at(16, 59), Current: &Current{Label: "App: Mail"},
-		OpenPlan: func() int { t.Fatal("asked the store before the end of the day"); return 0 }}
+		Plan: func() []PlanTask { return []PlanTask{{ID: 1, Title: "a"}} }}
 	if p := cfg.Prompts(in); len(p) != 0 {
 		t.Fatalf("prompts %+v", p)
+	}
+}
+
+func answered(id string, t time.Time, choice string) map[string]Answered {
+	return map[string]Answered{id: {At: t, Choice: choice}}
+}
+
+func TestQuietHoursHoldEverythingBack(t *testing.T) {
+	c := cfg
+	c.QuietStart, c.QuietEnd = 10*time.Hour, 11*time.Hour
+	if p := c.Prompts(back()); len(p) != 0 {
+		t.Fatalf("prompts in quiet hours %+v", p)
 	}
 }

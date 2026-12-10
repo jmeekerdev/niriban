@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 
 	"github.com/jmeekerdev/niriban/internal/config"
 )
@@ -28,22 +29,31 @@ func runWeb(args []string) error {
 		open:  func(url string) error { return exec.Command("xdg-open", url).Start() }}, args)
 }
 
+const webUsage = "usage: niriban web [-open] [-view board|day|week|review]"
+
 // webRun prints the link that signs a browser in to the web UI, or opens it with -open.
 func webRun(d webDeps, args []string) error {
 	fs := flag.NewFlagSet("web", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	open := fs.Bool("open", false, "open the link in the default browser")
-	review := fs.Bool("review", false, "go straight to the end-of-day review")
+	review := fs.Bool("review", false, "go straight to the end-of-day review (as -view review)")
+	view := fs.String("view", "", "open on a view: board, day, week or review")
 	if err := fs.Parse(args); err != nil {
-		return fmt.Errorf("%w\nusage: niriban web [-open] [-review]", err)
+		return fmt.Errorf("%w\n%s", err, webUsage)
+	}
+	if *review {
+		*view = "review"
+	}
+	if !slices.Contains([]string{"", "board", "day", "week", "review"}, *view) {
+		return fmt.Errorf("web: no view %q\n%s", *view, webUsage)
 	}
 	tok, err := d.token()
 	if err != nil {
 		return err
 	}
 	url := "http://" + d.addr + "/login?t=" + tok
-	if *review {
-		url += "#review" // the redirect after sign-in keeps the fragment
+	if *view != "" {
+		url += "#" + *view // the redirect after sign-in keeps the fragment
 	}
 	if *open {
 		return d.open(url)

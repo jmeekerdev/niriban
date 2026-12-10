@@ -3,6 +3,7 @@ package live
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -59,7 +60,9 @@ type Tracker struct {
 	minReport time.Duration
 	changed   chan struct{}
 	nudges    *nudge.Config
-	openPlan  func(day string) int
+	src       Sources
+	shownMu   sync.Mutex
+	shown     map[string]time.Time // optional prompts by when they first appeared, see nudge.Input.Shown
 
 	mu  sync.Mutex
 	evs []event.Event
@@ -69,9 +72,16 @@ func NewTracker(opt *attrib.Options, minReport time.Duration) *Tracker {
 	return &Tracker{opt: opt, minReport: minReport, changed: make(chan struct{}, 1)}
 }
 
-// Nudge turns on prompts; openPlan counts a day's unfinished planned tasks.
-func (t *Tracker) Nudge(c nudge.Config, openPlan func(day string) int) {
-	t.nudges, t.openPlan = &c, openPlan
+// Sources give prompts what the event log does not hold; any may be nil.
+type Sources struct {
+	Plan    func(day string) []nudge.PlanTask // the day's plan, dropped tasks left out
+	Stalled func(day string) []nudge.Stale    // open tickets last worked on before day
+	Before  func(day string) map[string]bool  // prompt ids answered before day
+}
+
+// Nudge turns on prompts.
+func (t *Tracker) Nudge(c nudge.Config, src Sources) {
+	t.nudges, t.src, t.shown = &c, src, map[string]time.Time{}
 }
 
 // Add records events in time order, at the store's millisecond precision.
@@ -111,7 +121,7 @@ func (t *Tracker) State(now time.Time) State {
 	segs := attrib.Build(t.evs, from, now, t.opt)
 	var in nudge.Input
 	if t.nudges != nil {
-		in = nudge.Input{Now: now, Away: attrib.Away(t.evs, from, now), Segments: segs, Dismissed: nudge.Dismissed(t.evs)}
+		in = nudge.Input{Now: now, Away: attrib.Away(t.evs, from, now), Segments: segs, Answered: nudge.Answers(t.evs)}
 	}
 	t.mu.Unlock()
 
@@ -121,12 +131,39 @@ func (t *Tracker) State(now time.Time) State {
 	}
 	if t.nudges != nil {
 		if c := s.Current; c != nil {
-			in.Current = &nudge.Current{Label: c.Label, Task: c.Task, Meeting: c.Meeting}
+			in.Current = &nudge.Current{Label: c.Label, Task: c.Task, Meeting: c.Meeting, Manual: c.Manual}
 		}
-		in.OpenPlan = func() int { return t.openPlan(s.Day) }
-		s.Prompts = t.nudges.Prompts(in)
+		s.Prompts = t.prompts(in, s.Day)
 	}
 	return s
+}
+
+// prompts asks package nudge, remembering when each optional prompt first appeared today.
+func (t *Tracker) prompts(in nudge.Input, day string) []nudge.Prompt {
+	in.Plan = bind(t.src.Plan, day)
+	in.Stalled = bind(t.src.Stalled, day)
+	if t.src.Before != nil {
+		in.Before = t.src.Before(day)
+	}
+	t.shownMu.Lock() // apart from mu: the sources may query the store
+	defer t.shownMu.Unlock()
+	mid := time.Date(in.Now.Year(), in.Now.Month(), in.Now.Day(), 0, 0, 0, 0, in.Now.Location())
+	maps.DeleteFunc(t.shown, func(_ string, at time.Time) bool { return at.Before(mid) })
+	in.Shown = maps.Clone(t.shown)
+	ps := t.nudges.Prompts(in)
+	for _, p := range ps {
+		if !p.Shown.IsZero() {
+			t.shown[p.ID] = p.Shown
+		}
+	}
+	return ps
+}
+
+func bind[T any](f func(string) T, day string) func() T {
+	if f == nil {
+		return nil
+	}
+	return func() T { return f(day) }
 }
 
 func current(g attrib.Segment, now time.Time) *Current {

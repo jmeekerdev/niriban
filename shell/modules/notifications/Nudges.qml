@@ -65,9 +65,10 @@ PanelWindow {
                                 required property var modelData
                                 required property int index
                                 active: index === 0
-                                icon: modelData.id === "review" ? "list" : modelData.id === "break" ? "coffee" : modelData.id === "ignore" ? "x" : modelData.id === "meeting" ? "video" : modelData.id === "people" ? "user" : "moon"
+                                icon: modelData.icon
                                 label: modelData.label
-                                onClicked: Niriban.answer(card.modelData.id, modelData.id)
+                                tip: modelData.tip ?? ""
+                                onClicked: Niriban.answer(card.modelData.id, modelData)
                             }
                         }
                     }

@@ -2,6 +2,7 @@
 import { columns, planPos, moves, dur, review } from "./lib/board.mjs";
 import { runs, hhmm, localISO } from "./lib/day.mjs";
 import { dayBars, stuck, weekday, shiftWeek } from "./lib/week.mjs";
+import { promptText } from "./lib/prompts.mjs";
 
 const $ = id => document.getElementById(id);
 const ui = { board: null, live: null, day: null, week: null, dragging: null, editing: null, liveAt: 0, carried: new Set() };
@@ -69,31 +70,23 @@ function connect() {
   };
 }
 
-// ---- prompts (see package nudge): the same questions the shell asks ----
-
-const awayChoices = [["people", "Drop-in / 1:1"], ["meeting", "Meeting"], ["break", "Break"], ["ignore", "Ignore"]];
+// ---- prompts (see package nudge): the same questions the shell asks, with the answers they carry ----
 
 function renderPrompts() {
   const ps = ui.live?.prompts ?? [];
-  $("prompts").replaceChildren(...ps.map(p => p.kind === "away" ? awayPrompt(p) : eodPrompt(p)));
+  $("prompts").replaceChildren(...ps.map(p => h("div", { class: "prompt" },
+    h("span", {}, promptText(p, hhmm)),
+    (p.choices ?? []).map((c, i) => h("button", { class: `btn small${i === 0 ? " primary" : ""}`, title: c.tip, onclick: () => answer(p.id, c) }, c.label)))));
 }
 
-function answer(id, choice) {
-  return act(async () => { await api("POST", "/api/prompts", { id, choice }); toast("Noted"); });
-}
-
-function awayPrompt(p) {
-  const before = p.resume ? ` Before that: ${p.resume.task || p.resume.label} (${dur(p.resume.sec)}).` : "";
-  return h("div", { class: "prompt" },
-    h("span", {}, `You were away ${dur(p.sec)} (${hhmm(p.from)}–${hhmm(p.to)}).${before}`),
-    awayChoices.map(([c, label]) => h("button", { class: "btn small", onclick: () => answer(p.id, c) }, label)));
-}
-
-function eodPrompt(p) {
-  return h("div", { class: "prompt" },
-    h("span", {}, `End of the day: ${p.open} planned item${p.open === 1 ? "" : "s"} still open.`),
-    h("a", { class: "btn small primary", href: "#review" }, "Review"),
-    h("button", { class: "btn small", onclick: () => answer(p.id, "done") }, "Not today"));
+// answer opens the view a choice names, then records it; plan answers change the board, so it reloads.
+function answer(id, c) {
+  if (c.open) location.hash = "#" + c.open;
+  return act(async () => {
+    await api("POST", "/api/prompts", { id, choice: c.id });
+    toast("Noted");
+    setTimeout(() => loadBoard(), 600);
+  });
 }
 
 // ---- board ----

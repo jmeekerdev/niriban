@@ -380,7 +380,7 @@ func (s *Server) answerPrompt(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	ws, err := nudge.Answer(in.ID, in.Choice, in.Note)
+	ws, err := nudge.Answer(in.ID, in.Choice, in.Note, s.Now())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return

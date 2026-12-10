@@ -7,13 +7,14 @@ import qs.services
 import qs.components
 import qs.modules.notifications
 import "../../lib/colors.mjs" as C
+import "../../lib/pointer.mjs" as P
 
 // Slide-out sidebar on the focused monitor: Today (niriban) and System (quick settings, media, notifications).
 PanelWindow {
     id: root
     required property var modelData
     screen: modelData
-    readonly property bool shown: Ui.drawerOpen && Ui.isFocused(modelData)
+    readonly property bool shown: Ui.drawerOpen && Ui.drawerScreen === modelData
     readonly property bool onLeft: Settings.s.drawerSide === "left"
     visible: shown || slideAnim.running
 
@@ -36,6 +37,18 @@ PanelWindow {
         opacity: root.shown ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.normal } }
         MouseArea { anchors.fill: parent; onClicked: Ui.drawerOpen = false }
+    }
+
+    // The pointer crossing to another monitor closes the drawer.
+    Item {
+        anchors.fill: parent
+        z: 10   // above the panel, which would otherwise take the hover; a handler alone blocks nothing
+        HoverHandler {
+            property point last
+            onPointChanged: if (hovered) last = point.position
+            onHoveredChanged: if (!hovered && root.shown && P.leftScreen(last, root.width, root.height, Settings.s.barPosition))
+                Ui.drawerOpen = false
+        }
     }
 
     Glass {

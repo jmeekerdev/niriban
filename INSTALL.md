@@ -417,7 +417,8 @@ After that the app opens straight to the board. If the cookie is ever cleared, o
 
 ### Prompts
 
-niriban asks only two questions, and never while you are away, locked or in a meeting:
+niriban never asks while you are away, locked, in a meeting or in quiet hours. Two questions come when something
+happens:
 
 - **You were away 25m (10:00–10:25)** on your return from 5–60 minutes idle, locked or asleep during the working
   day: **Drop-in / 1:1** or **Meeting** logs the span as that, **Break** and **Ignore** leave it uncredited. If you
@@ -425,9 +426,27 @@ niriban asks only two questions, and never while you are away, locked or in a me
 - **End of the day** after `day_end`, while today's plan still has open cards: **Review** opens the board's review,
   **Not today** dismisses it.
 
+The rest are check-ins and plan prompts during the working day. Only one shows at a time, for 30 minutes at most,
+and the next waits `gap` (45 minutes) after the last was answered or lapsed. Each offers **Later** (ask again after
+the gap) and **Not today** (no more of them today), and one you ignore is not repeated.
+
+- **Still on OPS-412? 2h 05m since 09:00** after `check_long` on one task, allowing breaks under 5 minutes. **Yes**
+  is all it needs; **No** opens the day view, to edit the timeline if needed.
+- **25m on no task** after `check_untasked` with no task credited and no timer running. The tickets on today's plan
+  or worked on today are one-click answers that credit the stretch to that ticket. **Something else** opens the day
+  view, and **Not task work** stops this question for the day.
+- **Midday check: 3 planned, 1 touched, ~4h left** once a day at `midday` (or 3 hours before `day_end`, if that is
+  earlier) while planned cards are untouched. **Replan** opens the board.
+- **Put off 4 days: OPS-7 Rotate keys** for a card carried over 3 or more times and not touched today. **Do it
+  first** moves it to the top of today's plan, **Drop** drops it, and **Keep** stops asking until it is put off
+  three more times.
+- **Untouched for 5 days: OPS-9** for an open ticket worked on in the last 30 days but not for `stalled_days`,
+  unless today's plan has it. **Plan today** adds it to the plan, **Drop** drops it, and **Keep** stops asking until
+  you work on it again.
+
 They show in the shell under the bar (hidden in Do Not Disturb) and at the top of the web UI. Answers are events,
 so a prompt answered in one place disappears everywhere; from a script, `niriban nudge answer ID CHOICE` with the
-`id` from the state stream's `prompts`.
+`id` and a choice from the prompt in the state stream's `prompts`.
 
 ### Live state
 
@@ -446,7 +465,8 @@ niriban state --once      # the current state; without --once, a new line on eac
 ```
 
 `current` is `null` while you are away, idle or locked. It also carries `user` for another
-user's window, `meeting: true` during a call and `manual: true` for time you tracked yourself. The totals match `niriban today`. A line
+user's window, `meeting: true` during a call and `manual: true` for time you tracked yourself. `prompts`, when present,
+lists the open questions (see Prompts), each with its `id`, `kind` and the `choices` to answer with. The totals match `niriban today`. A line
 is sent only when something changes: about a second after new events, and every 15 seconds
 while time is being credited.
 Attribution can be revised: an idle period found later removes time that the stream showed earlier.
@@ -492,6 +512,13 @@ away_min             = "5m"                # ask about absences this long...
 away_max             = "1h0m0s"            # ...up to this long
 day_start            = "08:00"             # absences are asked about only between these
 day_end              = "17:00"             # the end-of-day review is offered from here
+gap                  = "45m0s"             # between check-ins and plan prompts
+# quiet_start        = "12:00"             # no prompts at all from here...
+# quiet_end          = "13:00"             # ...until here (none by default)
+midday               = "13:00"             # the drift check; "00:00" turns it off
+check_long           = "2h0m0s"            # "still on it?" after this long on one task; "0s" turns it off
+check_untasked       = "20m0s"             # "what was this?" after this long on no task; "0s" turns it off
+stalled_days         = 3                   # an open ticket untouched this many days is stalled; 0 turns it off
 ```
 
 ### Label rules
