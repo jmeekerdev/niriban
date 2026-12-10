@@ -225,7 +225,7 @@ func (d *Daemon) webServer(st *store.Store, hub *live.Hub, opt *attrib.Options, 
 		Emit:      func(w event.Wire) error { return in.Accept(ingest.UserPolicy, w, os.Getuid()) },
 		Open:      d.openTicket}
 	if d.Config.Jira.Enabled() {
-		ui.Jira = jiraSource{d.Config.Jira}
+		ui.Jira, ui.FinishTickets = jiraSource{d.Config.Jira}, d.Config.Jira.FinishOnDone
 	}
 	return ui
 }
@@ -244,11 +244,24 @@ func (d *Daemon) openTicket(key string) {
 type jiraSource struct{ cfg config.Jira }
 
 func (j jiraSource) Mine() ([]jira.Issue, error) {
-	tok, err := j.cfg.Token()
+	c, err := j.client()
 	if err != nil {
 		return nil, err
 	}
-	return jira.New(j.cfg.URL, j.cfg.Email, tok).Mine()
+	return c.Mine()
+}
+
+func (j jiraSource) Finish(key string) (string, error) {
+	c, err := j.client()
+	if err != nil {
+		return "", err
+	}
+	return c.Finish(key)
+}
+
+func (j jiraSource) client() (*jira.Client, error) {
+	tok, err := j.cfg.Token()
+	return jira.New(j.cfg.URL, j.cfg.Email, tok), err
 }
 
 func (j jiraSource) Browse(key string) string { return jira.New(j.cfg.URL, "", "").Browse(key) }

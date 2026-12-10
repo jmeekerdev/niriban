@@ -81,6 +81,7 @@ async function run(steps) {
       const t = ui.board.tasks.find(t => t.key === path);
       if (t) ui.board = await api("POST", `/api/tasks/${t.id}/${method.split("-")[0]}`);
     } else ui.board = await api(method, path, body);
+    if (ui.board.notice) toast(ui.board.notice.text, ui.board.notice.error);
   }
   renderBoard();
 }
@@ -132,7 +133,8 @@ function card(c, col) {
   if (col !== "done" && !c.current) actions.push(btn(c.key && col === "progress" ? "Open" : "Start", () => go("progress"),
     c.key ? "Open the ticket's workspace" : "Start a timer on it"));
   if (c.current && !c.key && ui.live?.current?.manual) actions.push(btn("Stop", () => act(() => api("POST", "/api/timer/stop"))));
-  if (col !== "done" && col !== "backlog") actions.push(btn("Done", () => go("done")));
+  if (col !== "done" && col !== "backlog") actions.push(btn("Done", () => go("done"),
+    c.key && ui.board.jira.finish ? "Finish it and move the ticket to Done in Jira" : "Finish it"));
   if (col === "today") actions.push(btn("Unplan", () => go("backlog"), "Back to the backlog"));
   if (col === "done") actions.push(btn("Reopen", () => go("today", -1)));
   if (!c.key && c.id != null && col === "backlog")

@@ -23,13 +23,19 @@ import (
 const addr = "127.0.0.1:47321"
 
 type fakeJira struct {
-	issues []jira.Issue
-	err    error
-	calls  int
+	issues    []jira.Issue
+	err       error
+	calls     int
+	finished  []string
+	finishErr error
 }
 
 func (f *fakeJira) Mine() ([]jira.Issue, error) { f.calls++; return f.issues, f.err }
 func (f *fakeJira) Browse(key string) string    { return "https://jira.test/browse/" + key }
+func (f *fakeJira) Finish(key string) (string, error) {
+	f.finished = append(f.finished, key)
+	return "Done", f.finishErr
+}
 
 type rig struct {
 	srv    *Server
@@ -53,7 +59,7 @@ func newRig(t *testing.T) *rig {
 	}
 	r := &rig{jira: &fakeJira{issues: []jira.Issue{{Key: "OPS-1", Summary: "Fix it", Status: "To Do"}}},
 		now: time.Date(2027, 1, 4, 10, 0, 0, 0, time.Local)}
-	r.srv = &Server{Store: st, Hub: live.NewHub(), Opt: opt, Jira: r.jira, Token: "secret", Addr: addr,
+	r.srv = &Server{Store: st, Hub: live.NewHub(), Opt: opt, Jira: r.jira, FinishTickets: true, Token: "secret", Addr: addr,
 		Now:  func() time.Time { return r.now },
 		Open: func(key string) { r.opened = append(r.opened, key) },
 		Emit: func(w event.Wire) error { r.sent = append(r.sent, w); return nil }}
@@ -142,7 +148,7 @@ func TestBoardListsJiraAndCachesIt(t *testing.T) {
 	if code := r.do(t, "GET", "/api/board", "", &b); code != 200 {
 		t.Fatalf("board: %d", code)
 	}
-	if b.Day != "2027-01-04" || !b.Jira.Enabled || len(b.Issues) != 1 || b.Issues[0].URL == "" {
+	if b.Day != "2027-01-04" || !b.Jira.Enabled || !b.Jira.Finish || len(b.Issues) != 1 || b.Issues[0].URL == "" {
 		t.Fatalf("board: %+v", b)
 	}
 	r.do(t, "GET", "/api/board", "", &b)
@@ -296,3 +302,49 @@ func (s *streamRecorder) Write(b []byte) (int, error) { return s.w.Write(b) }
 func (s *streamRecorder) Flush()                      {}
 
 func itoa(n int64) string { b, _ := json.Marshal(n); return string(b) }
+
+func TestDoneTicketMovesItToDoneInJira(t *testing.T) {
+	r := newRig(t)
+	var b Board
+	r.do(t, "POST", "/api/plan", `{"key":"OPS-1","title":"Fix it","pos":0}`, &b)
+	r.do(t, "POST", "/api/tasks", `{"title":"notes"}`, &b)
+	ticket, note := itoa(b.Tasks[0].ID), itoa(b.Tasks[1].ID)
+	r.do(t, "POST", "/api/tasks/"+ticket+"/done", "", &b)
+	if len(r.jira.finished) != 1 || r.jira.finished[0] != "OPS-1" || b.Tasks[0].Done == nil {
+		t.Fatalf("finished %v tasks %+v", r.jira.finished, b.Tasks)
+	}
+	if len(b.Issues) != 0 || b.Notice == nil || b.Notice.Error || !strings.Contains(b.Notice.Text, "OPS-1") {
+		t.Fatalf("issue stays listed or no notice: %+v %+v", b.Issues, b.Notice)
+	}
+	r.do(t, "POST", "/api/tasks/"+ticket+"/done", "", &b)
+	r.do(t, "POST", "/api/tasks/"+ticket+"/reopen", "", &b)
+	b = Board{}
+	r.do(t, "POST", "/api/tasks/"+note+"/done", "", &b)
+	if len(r.jira.finished) != 1 || b.Notice != nil {
+		t.Fatalf("only a ticket's first done goes to Jira: %v %+v", r.jira.finished, b.Notice)
+	}
+}
+
+func TestDoneTicketKeepsLocalDoneWhenJiraFails(t *testing.T) {
+	r := newRig(t)
+	r.jira.finishErr = errors.New("jira: OPS-1 has no transition to Done from here")
+	var b Board
+	r.do(t, "POST", "/api/plan", `{"key":"OPS-1","title":"Fix it","pos":0}`, &b)
+	if code := r.do(t, "POST", "/api/tasks/"+itoa(b.Tasks[0].ID)+"/done", "", &b); code != 200 {
+		t.Fatalf("done: %d", code)
+	}
+	if b.Tasks[0].Done == nil || len(b.Issues) != 1 || b.Notice == nil || !b.Notice.Error || !strings.Contains(b.Notice.Text, "no transition") {
+		t.Fatalf("board %+v notice %+v", b, b.Notice)
+	}
+}
+
+func TestDoneStaysLocalWhenFinishingIsOff(t *testing.T) {
+	r := newRig(t)
+	r.srv.FinishTickets = false
+	var b Board
+	r.do(t, "POST", "/api/plan", `{"key":"OPS-1","title":"Fix it","pos":0}`, &b)
+	r.do(t, "POST", "/api/tasks/"+itoa(b.Tasks[0].ID)+"/done", "", &b)
+	if len(r.jira.finished) != 0 || b.Notice != nil || b.Tasks[0].Done == nil {
+		t.Fatalf("finished %v notice %+v", r.jira.finished, b.Notice)
+	}
+}

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,10 +25,18 @@ type Board struct {
 	Tasks  []Task       `json:"tasks"`
 	Plan   []PlanItem   `json:"plan"`
 	Issues []jira.Issue `json:"issues"` // open tickets assigned to me
+	Notice *Notice      `json:"notice,omitempty"`
+}
+
+// Notice reports what an action did outside niriban, such as a Jira transition.
+type Notice struct {
+	Text  string `json:"text"`
+	Error bool   `json:"error,omitempty"`
 }
 
 type JiraStatus struct {
 	Enabled bool   `json:"enabled"`
+	Finish  bool   `json:"finish"` // Done moves a ticket to Done in Jira
 	Error   string `json:"error,omitempty"`
 }
 
@@ -61,26 +70,33 @@ func (s *Server) today() (time.Time, string) {
 }
 
 func (s *Server) getBoard(w http.ResponseWriter, r *http.Request) {
-	s.replyBoard(w, r, r.URL.Query().Get("refresh") != "")
+	s.replyBoard(w, r, r.URL.Query().Get("refresh") != "", nil)
 }
 
-// replyBoard carries unfinished work into today, then sends the board.
-func (s *Server) replyBoard(w http.ResponseWriter, r *http.Request, refresh bool) {
-	ctx := r.Context()
-	mid, day := s.today()
-	if err := s.Store.CarryOver(ctx, day); err != nil {
+// replyBoard sends the board, with an optional notice of what the last action did.
+func (s *Server) replyBoard(w http.ResponseWriter, r *http.Request, refresh bool, n *Notice) {
+	b, err := s.board(r.Context(), refresh)
+	if err != nil {
 		fail(w, err)
 		return
+	}
+	b.Notice = n
+	reply(w, b)
+}
+
+// board carries unfinished work into today, then gathers the board.
+func (s *Server) board(ctx context.Context, refresh bool) (Board, error) {
+	mid, day := s.today()
+	if err := s.Store.CarryOver(ctx, day); err != nil {
+		return Board{}, err
 	}
 	tasks, err := s.Store.Tasks(ctx, mid)
 	if err != nil {
-		fail(w, err)
-		return
+		return Board{}, err
 	}
 	plan, err := s.Store.Plan(ctx, day)
 	if err != nil {
-		fail(w, err)
-		return
+		return Board{}, err
 	}
 	b := Board{Day: day, Tasks: []Task{}, Plan: []PlanItem{}}
 	b.Jira, b.Issues = s.mine(refresh)
@@ -97,7 +113,7 @@ func (s *Server) replyBoard(w http.ResponseWriter, r *http.Request, refresh bool
 	for _, p := range plan {
 		b.Plan = append(b.Plan, PlanItem{ID: p.TaskID, Started: !p.Started.IsZero(), Deferrals: p.Deferrals})
 	}
-	reply(w, b)
+	return b, nil
 }
 
 // mine returns my open tickets, fetched at most every jiraTTL unless refresh; a failure keeps the last list.
@@ -121,7 +137,7 @@ func (s *Server) mine(refresh bool) (JiraStatus, []jira.Issue) {
 			s.issues = issues
 		}
 	}
-	return JiraStatus{Enabled: true, Error: s.jiraErr}, append([]jira.Issue{}, s.issues...)
+	return JiraStatus{Enabled: true, Finish: s.FinishTickets, Error: s.jiraErr}, append([]jira.Issue{}, s.issues...)
 }
 
 func (s *Server) addTask(w http.ResponseWriter, r *http.Request) {
@@ -218,6 +234,7 @@ func (s *Server) taskAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, day := s.today()
+	var n *Notice
 	switch r.PathValue("action") {
 	case "start":
 		err = s.start(r, day, t)
@@ -225,13 +242,35 @@ func (s *Server) taskAction(w http.ResponseWriter, r *http.Request) {
 		if err = s.Store.SetDone(ctx, id, s.Now()); err == nil {
 			err = s.inPlan(r, day, id)
 		}
+		if err == nil && t.Done.IsZero() {
+			n = s.finish(t.Key)
+		}
 	case "reopen":
 		err = s.Store.Reopen(ctx, id)
 	default:
 		http.NotFound(w, r)
 		return
 	}
-	s.after(w, r, err)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	s.replyBoard(w, r, false, n)
+}
+
+// finish moves a ticket to Done in Jira and off the cached backlog; nil when there's nothing to do.
+func (s *Server) finish(key string) *Notice {
+	if key == "" || s.Jira == nil || !s.FinishTickets {
+		return nil
+	}
+	status, err := s.Jira.Finish(key)
+	if err != nil {
+		return &Notice{Text: key + " is still open in Jira: " + strings.TrimPrefix(err.Error(), "jira: "), Error: true}
+	}
+	s.mu.Lock()
+	s.issues = slices.DeleteFunc(s.issues, func(i jira.Issue) bool { return i.Key == key })
+	s.mu.Unlock()
+	return &Notice{Text: key + " moved to " + status + " in Jira"}
 }
 
 // start opens a ticket's workspace (its lane credits the time) or starts a timer on an ad-hoc task.
@@ -363,7 +402,7 @@ func (s *Server) after(w http.ResponseWriter, r *http.Request, err error) {
 		fail(w, err)
 		return
 	}
-	s.replyBoard(w, r, false)
+	s.replyBoard(w, r, false, nil)
 }
 
 func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {

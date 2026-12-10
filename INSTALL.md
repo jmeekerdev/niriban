@@ -400,7 +400,10 @@ After that the app opens straight to the board. If the cookie is ever cleared, o
   - Starting a ticket opens its workspace, as `niriban jira open` does. Starting an ad-hoc item starts a timer on it.
   - A planned card moves to In progress by itself once it has time today.
   - Unfinished cards carry over to the next day and show how many days they have been carried.
-  - Marking a card Done is local: it doesn't change the ticket in Jira.
+  - Marking a ticket's card Done also moves the ticket to Done in Jira. It uses the transition to the status
+    named Done, or else the first one to a Done-category status. If Jira refuses, for example when the workflow
+    needs an In Review step first, the card is still done locally and the board shows why. Set
+    `finish_on_done = false` under `[jira]` to keep Done local. Reopening a card doesn't touch Jira.
 - **Day:** shows any day's timeline, with neighbouring segments joined and brief switches folded.
   **Edit** or **Add** credits a span by hand (relabel, set a ticket, mark it a meeting, or ignore it), exactly as
   `niriban track add` does; the original events are untouched.
@@ -460,6 +463,7 @@ issue_type           = "Task"
 workspace_root       = "~/work"
 worklog_round_minutes = 15                 # worklogs round each ticket's day to the nearest this
 remove_empty_workspaces = true             # drop a ticket workspace once its last window closes
+finish_on_done       = true                # Done on the board moves the ticket to Done in Jira
 ```
 
 ### Label rules

@@ -32,6 +32,14 @@ func (fakeJira) Mine() ([]jira.Issue, error) {
 }
 func (fakeJira) Browse(key string) string { return "https://example.atlassian.net/browse/" + key }
 
+// Finish fails for OPS-107 so the board's error notice can be seen.
+func (fakeJira) Finish(key string) (string, error) {
+	if key == "OPS-107" {
+		return "", fmt.Errorf("jira: %s has no transition to Done from here (can go to: In Review)", key)
+	}
+	return "Done", nil
+}
+
 func main() {
 	addr := flag.String("addr", "127.0.0.1:47399", "listen address")
 	dir := flag.String("dir", "", "data directory (default: a new temp dir)")
@@ -58,7 +66,7 @@ func main() {
 	seed(add)
 	go live.Run(context.Background(), tr, hub, 5*time.Second)
 
-	srv := &web.Server{Store: st, Hub: hub, Opt: opt, MinReport: time.Minute, Jira: fakeJira{}, Token: "dev", Addr: *addr,
+	srv := &web.Server{Store: st, Hub: hub, Opt: opt, MinReport: time.Minute, Jira: fakeJira{}, FinishTickets: true, Token: "dev", Addr: *addr,
 		Now: time.Now, Log: slog.Default(),
 		Open: func(key string) { log.Printf("would open workspace %s", key) },
 		Emit: func(w event.Wire) error { add(event.FromWire(w, os.Getuid(), time.Now())); return nil }}

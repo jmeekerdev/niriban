@@ -166,7 +166,7 @@ default_project = "OPS"
 		t.Fatal(err)
 	}
 	j := cfg.Jira
-	if !j.Enabled() || j.URL != "https://acme.atlassian.net/" || j.DefaultProject != "OPS" || j.IssueType != "Task" || len(j.Launch) != 3 || j.WorklogRound != 15 || !j.RemoveEmptyWorkspaces {
+	if !j.Enabled() || j.URL != "https://acme.atlassian.net/" || j.DefaultProject != "OPS" || j.IssueType != "Task" || len(j.Launch) != 3 || j.WorklogRound != 15 || !j.RemoveEmptyWorkspaces || !j.FinishOnDone {
 		t.Fatalf("unexpected: %+v", j)
 	}
 	if Default().Jira.Enabled() {

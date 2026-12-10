@@ -25,21 +25,23 @@ var static embed.FS
 type Jira interface {
 	Mine() ([]jira.Issue, error)
 	Browse(key string) string
+	Finish(key string) (string, error)
 }
 
 // Server holds what the UI reads and the actions it may take.
 type Server struct {
-	Store     *store.Store
-	Hub       *live.Hub
-	Opt       *attrib.Options
-	MinReport time.Duration
-	Jira      Jira                   // nil when Jira isn't configured
-	Open      func(key string)       // opens a ticket's workspace, in the background
-	Emit      func(event.Wire) error // records a manual event as if sent on the user socket
-	Token     string
-	Addr      string // host:port the UI is served on
-	Now       func() time.Time
-	Log       *slog.Logger
+	Store         *store.Store
+	Hub           *live.Hub
+	Opt           *attrib.Options
+	MinReport     time.Duration
+	Jira          Jira                   // nil when Jira isn't configured
+	FinishTickets bool                   // marking a ticket Done also moves it to Done in Jira
+	Open          func(key string)       // opens a ticket's workspace, in the background
+	Emit          func(event.Wire) error // records a manual event as if sent on the user socket
+	Token         string
+	Addr          string // host:port the UI is served on
+	Now           func() time.Time
+	Log           *slog.Logger
 
 	mu      sync.Mutex
 	issues  []jira.Issue
