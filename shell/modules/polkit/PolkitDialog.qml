@@ -14,7 +14,7 @@ Scope {
     readonly property var flow: agent.flow
 
     Variants {
-        model: Quickshell.screens
+        model: Ui.screens
         Overlay {
             id: dialog
             open: agent.isActive && root.flow !== null

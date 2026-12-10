@@ -97,6 +97,12 @@ const fake = {
     delete unplugged[name];
     for (const w of workspaces) if (original[w.id] === name && !w.touched) { w.output = as ?? name; w.idx = 1e6; w.is_active = false; }
   },
+  // Every monitor swapped at once (docked while asleep): names[i] takes the i-th output's place and workspaces.
+  replace: names => {
+    const olds = Object.keys(outputs);
+    outputs = Object.fromEntries(names.map((n, i) => [n, { ...outputs[olds[i % olds.length]], name: n }]));
+    for (const w of workspaces) w.output = names[Math.max(0, olds.indexOf(w.output)) % names.length];
+  },
   touch: id => { workspaces.find(w => w.id === id).touched = true; },
   moveWindow: ({ id, ws }) => { windows.find(x => x.id === id).workspace_id = ws; },
   title: ({ id, title }) => { windows.find(x => x.id === id).title = title; },

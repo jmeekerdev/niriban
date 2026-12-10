@@ -14,7 +14,7 @@ import qs.modules.polkit
 // niriban shell: a Quickshell desktop shell for Niri built around niriban's live work tracking.
 ShellRoot {
     Variants {
-        model: Quickshell.screens
+        model: Ui.screens
         Scope {
             id: perScreen
             required property var modelData
@@ -55,6 +55,7 @@ ShellRoot {
         function power(): void { Ui.powerOpen = !Ui.powerOpen; }
         function settings(): void { Ui.settingsOpen = !Ui.settingsOpen; }
         function lock(): void { Session.lock(); }
+        function lockState(): string { return Session.lockState; }
         function reload(): void { Session.restartShell(); }
         function volumeUp(): void { Audio.nudge(0.05); }
         function volumeDown(): void { Audio.nudge(-0.05); }

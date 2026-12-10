@@ -51,6 +51,7 @@ Scope {
         id: lock
         locked: Session.locked
         onLockedChanged: if (!locked) { root.password = ""; root.error = ""; }
+        onSecureChanged: Session.secure = secure
 
         WlSessionLockSurface {
             id: surface

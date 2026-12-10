@@ -165,6 +165,8 @@ dev/headless.sh start               # headless sway with 2 monitors, fake niri a
 dev/headless.sh qs ipc call shell today
 dev/headless.sh shot today          # screenshots to $OUT (default /tmp/niriban-shell-headless/shots)
 dev/dock-test.sh                    # undock, move a window, redock on a new port: checks the restore
+dev/hotplug-test.sh                 # swap every monitor repeatedly, locked and not: no crash, no stale screens
+dev/lock-recovery-test.sh           # kill the shell while locked: the restarted shell locks again
 dev/headless.sh stop
 ```
 

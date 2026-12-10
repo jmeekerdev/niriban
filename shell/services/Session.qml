@@ -9,10 +9,22 @@ Singleton {
     id: root
 
     property bool locked: false
+    property bool secure: false          // the compositor confirmed the lock (set by Lock)
     property bool caffeine: false
     readonly property string sessionId: Quickshell.env("XDG_SESSION_ID") ?? ""
 
     function lock() { locked = true; }
+    readonly property string lockState: secure ? "secure" : locked ? "pending" : "unlocked"
+
+    // A shell restarted after crashing while locked must lock again; niri stays locked without a locker.
+    onLockedChanged: lockMark.setText(locked ? "locked\n" : "")
+    FileView {
+        id: lockMark
+        path: (Quickshell.env("XDG_RUNTIME_DIR") ?? "/tmp") + "/niriban-shell-locked"
+        blockLoading: true
+        printErrors: false
+        onLoaded: if (text().trim() === "locked") root.lock()
+    }
     function suspend() {
         if (Settings.s.lockBeforeSuspend) lock();
         afterLock.command = ["systemctl", "suspend"];

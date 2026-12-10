@@ -5,6 +5,7 @@
 #   dev/headless.sh shot NAME          screenshot every monitor to $OUT/NAME.png
 #   dev/headless.sh qs ARGS...         run `qs` (e.g. `ipc call shell drawer`) against the shell
 #   dev/headless.sh niri JSON          send a raw request to the fake niri
+#   dev/headless.sh restart            start the shell again (after a test killed it)
 #   dev/headless.sh stop
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -20,6 +21,11 @@ mkdir -p "$HL/run" "$HL/config/niriban" "$OUT"
 node -e 'const fs=require("fs"),p=process.argv[1];let s={};try{s=JSON.parse(fs.readFileSync(p))}catch{};s.polkitAgent=false;fs.writeFileSync(p,JSON.stringify(s,null,2))' "$HL/config/niriban/shell.json"
 chmod 700 "$HL/run"
 
+launch() {
+  ${SHELL_CMD:-qs -p "$shell"} >> "$HL/qs.log" 2>&1 &
+  echo $! > "$HL/qs.pid"
+}
+
 session() {
   export WAYLAND_DISPLAY=$(cat "$HL/wayland") SWAYSOCK=$(cat "$HL/swaysock") DBUS_SESSION_BUS_ADDRESS=$(cat "$HL/bus")
 }
@@ -28,7 +34,7 @@ case "${1:-}" in
 start)
   "$0" stop >/dev/null 2>&1 || true
   sleep 0.3
-  rm -f "$HL"/run/wayland-* "$HL"/run/sway-ipc.*
+  rm -f "$HL"/run/wayland-* "$HL"/run/sway-ipc.* "$HL"/run/niriban-shell-locked
   echo 'output * bg #000000 solid_color' > "$HL/sway.conf"
   dbus-run-session ${DBUS_DAEMON:+--dbus-daemon=$DBUS_DAEMON} ${DBUS_CONFIG:+--config-file=$DBUS_CONFIG} -- \
     sh -c "echo \$DBUS_SESSION_BUS_ADDRESS > '$HL/bus'; exec sway -c '$HL/sway.conf'" > "$HL/sway.log" 2>&1 &
@@ -44,8 +50,8 @@ start)
   node "$here/fake-state.mjs" "$HL/run/niriban/state.sock" "${2:-work}" > "$HL/state.log" 2>&1 &
   echo $! > "$HL/state.pid"
   sleep 0.3
-  ${SHELL_CMD:-qs -p "$shell"} > "$HL/qs.log" 2>&1 &
-  echo $! > "$HL/qs.pid"
+  : > "$HL/qs.log"
+  launch
   sleep "${WAIT:-4}"
   grep -E "ERROR|WARN.*(qml|Type|undefined|ReferenceError|TypeError)" "$HL/qs.log" | grep -v portal | head -20 || true
   ;;
@@ -54,6 +60,7 @@ shot)
   grim "$OUT/$2.png"
   echo "$OUT/$2.png"
   ;;
+restart) session; launch ;;
 qs) shift; session; ${SHELL_CMD:-qs -p "$shell"} "$@" ;;
 niri) shift; node -e 'const s=require("net").connect(process.argv[1],()=>s.write(process.argv[2]+"\n"));s.on("data",d=>{process.stdout.write(d);s.end()})' "$NIRI_SOCKET" "$1" ;;
 stop)

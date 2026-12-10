@@ -13,7 +13,9 @@ PanelWindow {
     default property alias content: body.data
     property int contentWidth: Theme.px(340)
 
-    readonly property bool wanted: Ui.popup === name && Ui.popupScreen === (barScreen?.name ?? "")
+    property string barName: ""         // read once, like the bar's output
+    Component.onCompleted: barName = barScreen?.name ?? ""
+    readonly property bool wanted: Ui.popup === name && barName !== "" && Ui.popupScreen === barName
     readonly property bool top: Settings.s.barPosition !== "bottom"
     property real anchorX: 0
 

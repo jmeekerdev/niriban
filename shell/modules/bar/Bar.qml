@@ -10,6 +10,9 @@ PanelWindow {
     id: bar
     required property var modelData
     screen: modelData
+    // Read once: before a removed monitor's bar goes away, Qt moves it to another screen.
+    property string output: ""
+    Component.onCompleted: output = modelData.name
 
     readonly property bool top: Settings.s.barPosition !== "bottom"
     readonly property bool floating: Settings.s.barFloating
@@ -56,9 +59,9 @@ PanelWindow {
             content: RowLayout {
                 spacing: Theme.px(4)
                 LauncherButton {}
-                Workspaces { output: bar.screen.name }
+                Workspaces { output: bar.output }
                 WindowTitle {
-                    output: bar.screen.name
+                    output: bar.output
                     visible: Settings.s.showWindowTitle
                     Layout.maximumWidth: Math.max(0, center.x - left.x - Theme.px(260))
                 }
@@ -68,7 +71,7 @@ PanelWindow {
         Island {
             id: center
             anchors.horizontalCenter: parent.horizontalCenter
-            content: NiribanPill { screen: bar.screen }
+            content: NiribanPill { screen: bar.modelData }
         }
 
         Island {
@@ -77,11 +80,11 @@ PanelWindow {
             content: RowLayout {
                 spacing: Theme.px(2)
                 Tray { barWindow: bar }
-                NetworkButton { screen: bar.screen }
-                AudioButton { screen: bar.screen }
+                NetworkButton { screen: bar.modelData }
+                AudioButton { screen: bar.modelData }
                 BatteryButton {}
                 NotifButton {}
-                ClockButton { screen: bar.screen }
+                ClockButton { screen: bar.modelData }
                 IconButton {
                     icon: "power"
                     iconColor: Theme.bad

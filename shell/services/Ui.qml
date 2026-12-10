@@ -19,7 +19,22 @@ Singleton {
         return Quickshell.screens.find(s => s.name === name) ?? Quickshell.screens[0] ?? null;
     }
 
-    function isFocused(screen) { return focusedScreen && screen && focusedScreen.name === screen.name; }
+    // Compared by identity: reading a property of a monitor that is gone is how docking crashed the shell.
+    function isFocused(screen) { return !!screen && focusedScreen === screen; }
+
+    // Monitors that get per-screen windows: a removed one leaves at once, new ones join when outputs settle,
+    // so docking builds bars once instead of for every intermediate monitor layout.
+    property var screens: Quickshell.screens.slice()
+    readonly property var liveScreens: Quickshell.screens
+    onLiveScreensChanged: {
+        screens = screens.filter(s => liveScreens.includes(s));
+        settle.restart();
+    }
+    Timer {
+        id: settle
+        interval: 750
+        onTriggered: root.screens = root.liveScreens.slice()
+    }
 
     function togglePopup(name, screen) {
         if (popup === name && popupScreen === screen.name) {
