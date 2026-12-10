@@ -68,6 +68,17 @@ Overlay {
                             Row2 { label: "Floating bar"; Toggle { checked: root.s.barFloating; onToggled: v => root.s.barFloating = v } }
                             Row2 { label: "Bar at the bottom"; Toggle { checked: root.s.barPosition === "bottom"; onToggled: v => root.s.barPosition = v ? "bottom" : "top" } }
                             Row2 { label: "Sidebar on the left"; Toggle { checked: root.s.drawerSide === "left"; onToggled: v => root.s.drawerSide = v ? "left" : "right" } }
+                            Row2 {
+                                label: "Sidebar card order"
+                                IconButton {
+                                    icon: "refresh"
+                                    label: "Reset"
+                                    tip: "Cards keep the order you drag them into by their top edge"
+                                    enabled: root.s.todayOrder.length > 0 || root.s.systemOrder.length > 0
+                                    opacity: enabled ? 1 : 0.4
+                                    onClicked: { root.s.todayOrder = []; root.s.systemOrder = []; }
+                                }
+                            }
                             Row2 { label: "Reduce motion"; Toggle { checked: root.s.reduceMotion; onToggled: v => root.s.reduceMotion = v } }
                             Row2 { label: "Draw wallpaper"; Toggle { checked: root.s.wallpaperEnabled; onToggled: v => root.s.wallpaperEnabled = v } }
                             TextField {

@@ -40,15 +40,12 @@ PanelWindow {
     }
 
     // The pointer crossing to another monitor closes the drawer.
-    Item {
-        anchors.fill: parent
-        z: 10   // above the panel, which would otherwise take the hover; a handler alone blocks nothing
-        HoverHandler {
-            property point last
-            onPointChanged: if (hovered) last = point.position
-            onHoveredChanged: if (!hovered && root.shown && P.leftScreen(last, root.width, root.height, Settings.s.barPosition))
-                Ui.drawerOpen = false
-        }
+    // On the window's content item, the parent of everything, so it sees hover without taking it from the cards.
+    HoverHandler {
+        property point last
+        onPointChanged: if (hovered) last = point.position
+        onHoveredChanged: if (!hovered && root.shown && P.leftScreen(last, root.width, root.height, Settings.s.barPosition))
+            Ui.drawerOpen = false
     }
 
     Glass {
@@ -95,6 +92,7 @@ PanelWindow {
             }
 
             ScrollView {
+                id: todayScroll
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 visible: Ui.drawerTab === "today"
@@ -102,28 +100,34 @@ PanelWindow {
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
-                ColumnLayout {
+                Reorder {
                     width: parent.width
-                    spacing: Theme.px(12)
-                    DayCard {}
-                    NowCard {}
-                    JiraCard {}
-                    Breakdown { title: "Where the time went"; items: Niriban.today.contexts }
-                    Breakdown { title: "Tasks"; items: Niriban.today.tasks; tasks: true }
-                    WorklogCard {}
-                    UpcomingCard {}
-                    RecentCard {}
-                    Breakdown { title: "By user"; items: Niriban.today.users ?? []; visible: items.length > 0 }
+                    flick: todayScroll.contentItem
+                    defaults: ["day", "now", "jira", "contexts", "tasks", "worklog", "upcoming", "recent", "users"]
+                    cards: ({ day: cDay, now: cNow, jira: cJira, contexts: cContexts, tasks: cTasks, worklog: cWorklog, upcoming: cUpcoming, recent: cRecent, users: cUsers })
+                    saved: Settings.s.todayOrder
+                    onReordered: o => Settings.s.todayOrder = o
+
+                    Component { id: cDay; DayCard {} }
+                    Component { id: cNow; NowCard {} }
+                    Component { id: cJira; JiraCard {} }
+                    Component { id: cContexts; Breakdown { title: "Where the time went"; items: Niriban.today.contexts } }
+                    Component { id: cTasks; Breakdown { title: "Tasks"; items: Niriban.today.tasks; tasks: true } }
+                    Component { id: cWorklog; WorklogCard {} }
+                    Component { id: cUpcoming; UpcomingCard {} }
+                    Component { id: cRecent; RecentCard {} }
+                    Component { id: cUsers; Breakdown { title: "By user"; items: Niriban.today.users ?? []; visible: items.length > 0 } }
                 }
             }
             ScrollView {
+                id: systemScroll
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 visible: Ui.drawerTab === "system"
                 contentWidth: availableWidth
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                SystemTab { width: parent.width }
+                SystemTab { width: parent.width; flick: systemScroll.contentItem }
             }
         }
     }

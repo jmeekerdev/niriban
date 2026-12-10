@@ -57,6 +57,8 @@ Singleton {
             property bool lockBeforeSuspend: true
             property string pamConfig: "login"
             property string drawerSide: "right"
+            property var todayOrder: []        // sidebar card keys, as dragged; empty is the default order
+            property var systemOrder: []
             property bool polkitAgent: true
             property bool notificationServer: true
             property bool dnd: false

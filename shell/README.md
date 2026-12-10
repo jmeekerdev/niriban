@@ -18,6 +18,8 @@ live work tracking. It replaces a general-purpose shell such as Noctalia:
     reviews today's or yesterday's time per ticket and logs it to Jira.
   - **System**: Wi-Fi, Ethernet, do not disturb, stay awake, theme, lock, sliders,
     media, power profile, notification history and a calendar.
+  - Drag a card by the grip on its top edge to reorder it; each tab keeps its order.
+    The sidebar closes when the pointer moves to another monitor.
 - **Reminders**: a break nudge after long stretches, a nudge when you've worked
   a while with no task, and timed reminders (e.g. standup at 09:45 on weekdays).
 - **Lock screen** (ext-session-lock + PAM) on every monitor. Idle lock, and lock
@@ -130,7 +132,8 @@ Open them from the gear in the sidebar, by right-clicking the launcher orb, or w
 which you can also edit by hand; the shell reloads it as it changes. The keys are
 listed in `services/Settings.qml`. The clock takes `timeFormat` and `dateFormat`
 as Qt patterns (e.g. `"hh:mm"`, `"dddd d MMM"`) besides the presets in the panel;
-`weekStart` is 0 for Sunday or 1 for Monday. `jiraProject` overrides `default_project` from
+`weekStart` is 0 for Sunday or 1 for Monday. `todayOrder` and `systemOrder` hold the sidebar's
+card order (empty is the default); **Sidebar card order** in the panel resets both. `jiraProject` overrides `default_project` from
 `config.toml` for tickets made in the shell. Timed reminders look like this:
 
 ```json
