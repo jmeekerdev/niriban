@@ -276,6 +276,23 @@ func TestDayReturnsSegmentsAndTotals(t *testing.T) {
 	}
 }
 
+func TestWeekTotalsEachDay(t *testing.T) {
+	r := newRig(t)
+	at := r.now.Add(-time.Hour)
+	r.srv.Store.Insert(context.Background(), event.Event{TS: at, Source: "manual", Kind: "entry", UID: 1,
+		Data: map[string]any{"from_ms": at.UnixMilli(), "to_ms": at.Add(20 * time.Minute).UnixMilli(), "label": "Planning", "task": "OPS-1"}})
+	var w live.Week
+	if code := r.do(t, "GET", "/api/week?date=2027-01-04", "", &w); code != 200 {
+		t.Fatalf("week: %d", code)
+	}
+	if w.From != "2027-01-04" || len(w.Days) != 1 || w.Days[0].TrackedSec != 1200 || w.FocusSec != 1200 {
+		t.Fatalf("week: %+v", w)
+	}
+	if code := r.do(t, "GET", "/api/week?date=2099-01-01", "", nil); code != 400 {
+		t.Fatalf("future week: %d", code)
+	}
+}
+
 func TestStateStreamsServerSentEvents(t *testing.T) {
 	r := newRig(t)
 	r.srv.Hub.Publish(live.State{Day: "2027-01-04"})

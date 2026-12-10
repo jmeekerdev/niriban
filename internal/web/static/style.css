@@ -144,3 +144,22 @@ a.btn { text-decoration: none; color: inherit; }
 a.btn.primary { color: var(--on-accent); }
 .review-view .note, .review-row .note { color: var(--subtext); font-size: 13px; }
 .review-row .time { font-variant-numeric: tabular-nums; color: var(--subtext); }
+
+/* week */
+.week-title { font-size: 16px; margin: 0 4px; }
+.daybar .sep { color: var(--muted); }
+.week-days, .week-tasks { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 6px; }
+.week-day, .week-task { display: grid; grid-template-columns: 110px 1fr 64px; align-items: center; gap: 10px; }
+.week-task { grid-template-columns: minmax(120px, 260px) 1fr 64px; }
+.week-day .time, .week-task .time { text-align: right; font-variant-numeric: tabular-nums; color: var(--subtext); }
+.week-task .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wbar, .tbar { display: flex; height: 18px; border-radius: 5px; background: var(--base); border: 1px solid var(--border); overflow: hidden; }
+.tbar { height: 10px; }
+.tbar span { background: var(--accent); }
+.week .focus { background: var(--accent); }
+.week .meeting { background: var(--accent2); }
+.week .people { background: var(--warn); }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--subtext); margin: 4px 0 18px 120px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.week h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--subtext); margin: 18px 0 8px; }
+.week .note { color: var(--subtext); font-size: 13px; }

@@ -1,9 +1,10 @@
-// niriban web UI: the board and the day editor. All logic lives in the daemon and lib/*.mjs.
+// niriban web UI: the board, the day editor and the week report. All logic lives in the daemon and lib/*.mjs.
 import { columns, planPos, moves, dur, review } from "./lib/board.mjs";
 import { runs, hhmm, localISO } from "./lib/day.mjs";
+import { dayBars, stuck, weekday, shiftWeek } from "./lib/week.mjs";
 
 const $ = id => document.getElementById(id);
-const ui = { board: null, live: null, day: null, dragging: null, editing: null, liveAt: 0, carried: new Set() };
+const ui = { board: null, live: null, day: null, week: null, dragging: null, editing: null, liveAt: 0, carried: new Set() };
 
 // h builds an element; strings become text nodes, so nothing user-supplied is parsed as HTML.
 function h(tag, props = {}, ...kids) {
@@ -121,6 +122,7 @@ const colInfo = [
 function renderBoard() {
   if (!ui.board) return;
   if (view() === "review") return renderReview();
+  if (view() === "week") return renderWeek();
   const cols = columns(ui.board, ui.live);
   $("board-view").replaceChildren(...colInfo.map(([id, name]) => column(id, name, cols[id], cols)));
 }
@@ -255,6 +257,7 @@ function renderDay() {
     dateInput,
     h("button", { class: "btn", title: "Next day", disabled: d.day >= todayStr(), onclick: () => loadDay(shiftDay(d.day, 1)) }, "→"),
     d.day !== todayStr() ? h("button", { class: "btn", onclick: () => loadDay(todayStr()) }, "Today") : null,
+    h("a", { class: "btn", href: "#week/" + d.day }, "Week"),
     h("span", { class: "totals" }, "Tracked ", h("b", {}, dur(d.tracked_sec)), d.meeting_sec ? ["  ·  Meetings ", h("b", {}, dur(d.meeting_sec))] : null));
   const chips = h("div", { class: "chips" }, (d.tasks ?? []).map(t => h("span", { class: "chip" }, `${t.name} ${dur(t.sec)}`)));
   $("day-view").replaceChildren(bar, chips, ...strip(rows), rowList(rows));
@@ -332,6 +335,49 @@ function editForm(r) {
     h("datalist", { id: "labels" }, [...labels].map(l => h("option", { value: l }))));
 }
 
+// ---- week ----
+
+async function loadWeek(day) {
+  const w = await act(() => api("GET", "/api/week?date=" + day));
+  if (w) { ui.week = w; renderWeek(); }
+}
+
+const parts = { focus: "Focus", meeting: "Meetings", people: "Drop-ins / 1:1s" };
+
+function renderWeek() {
+  const w = ui.week;
+  if (!w) return;
+  const next = shiftWeek(w.from, 1);
+  const total = (name, sec) => [h("span", { class: "sep" }, " · "), name + " ", h("b", {}, dur(sec))];
+  const bar = h("div", { class: "daybar" },
+    h("button", { class: "btn", title: "Previous week", onclick: () => loadWeek(shiftWeek(w.from, -1)) }, "←"),
+    h("h2", { class: "week-title" }, "Week of " + weekday(w.from)),
+    h("button", { class: "btn", title: "Next week", disabled: next > todayStr(), onclick: () => loadWeek(next) }, "→"),
+    next <= todayStr() ? h("button", { class: "btn", onclick: () => loadWeek(todayStr()) }, "This week") : null,
+    h("span", { class: "totals" }, "Tracked ", h("b", {}, dur(w.tracked_sec)),
+      total("Focus", w.focus_sec), total("Meetings", w.meeting_sec), w.people_sec ? total("Drop-ins", w.people_sec) : null));
+  const day = d => h("li", { class: "week-day" },
+    h("a", { href: "#day/" + d.day, title: "Open this day" }, weekday(d.day)),
+    h("div", { class: "wbar", role: "img", "aria-label": d.parts.map(p => `${parts[p.kind]} ${dur(p.sec)}`).join(", ") || "Nothing tracked" },
+      d.parts.map(p => h("span", { class: p.kind, style: { width: p.pct + "%" }, title: `${parts[p.kind]}: ${dur(p.sec)}` }))),
+    h("span", { class: "time" }, d.tracked_sec ? dur(d.tracked_sec) : "—"));
+  const legend = h("div", { class: "legend" }, Object.entries(parts).map(([k, name]) => h("span", {}, h("i", { class: k }), name)));
+  const top = Math.max(1, ...(w.tasks ?? []).map(t => t.sec));
+  const task = t => h("li", { class: "week-task" }, h("span", { class: "name" }, t.name),
+    h("div", { class: "tbar" }, h("span", { style: { width: t.sec / top * 100 + "%" } })), h("span", { class: "time" }, dur(t.sec)));
+  const stuckCards = stuck(ui.board);
+  const card = c => h("li", { class: "review-row" }, h("span", { class: "title" }, c.title),
+    c.key && c.url ? h("a", { class: "chip jira", href: c.url, target: "_blank", rel: "noopener", title: `Open ${c.key} in Jira` }, `${c.key} ↗`) : null,
+    h("span", { class: "chip warn" }, `carried ${c.deferrals}×`));
+  $("week-view").replaceChildren(bar,
+    h("ol", { class: "week-days" }, dayBars(w).map(day)), legend,
+    h("h3", {}, "Time by task"),
+    w.tasks?.length ? h("ol", { class: "week-tasks" }, w.tasks.map(task)) : h("p", { class: "empty" }, "Nothing tracked this week."),
+    ...(stuckCards.length ? [h("h3", {}, "Keeps getting carried over"),
+      h("p", { class: "note" }, "Planned today and on three or more earlier days. Block time for it, split it, or drop it."),
+      h("ol", { class: "review" }, stuckCards.map(card))] : []));
+}
+
 // ---- end-of-day review ----
 
 function renderReview() {
@@ -362,19 +408,22 @@ function renderReview() {
 
 // ---- routing ----
 
-function view() { return { "#day": "day", "#review": "review" }[location.hash] ?? "board"; }
+// Views are #board, #review, #day[/YYYY-MM-DD] and #week[/YYYY-MM-DD].
+function route() {
+  const [name, date] = location.hash.slice(1).split("/");
+  return { view: ["day", "review", "week"].includes(name) ? name : "board", date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null };
+}
+function view() { return route().view; }
 
 function show() {
-  const v = view();
-  $("board-view").hidden = v !== "board";
-  $("day-view").hidden = v !== "day";
-  $("review-view").hidden = v !== "review";
+  const { view: v, date } = route();
+  for (const name of ["board", "day", "review", "week"]) $(name + "-view").hidden = v !== name;
   for (const a of document.querySelectorAll("nav a")) {
     if (a.dataset.view === v) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
-  if (v === "day") loadDay(ui.day?.day ?? todayStr());
-  else { renderBoard(); loadBoard(); }
+  if (v === "day") loadDay(date ?? ui.day?.day ?? todayStr());
+  else { if (v === "week") loadWeek(date ?? ui.week?.from ?? todayStr()); renderBoard(); loadBoard(); }
 }
 
 window.addEventListener("hashchange", show);

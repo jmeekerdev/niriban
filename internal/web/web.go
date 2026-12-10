@@ -67,6 +67,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/plan", s.planTask)
 	mux.HandleFunc("DELETE /api/plan/{id}", s.unplanTask)
 	mux.HandleFunc("GET /api/day", s.getDay)
+	mux.HandleFunc("GET /api/week", s.getWeek)
 	mux.HandleFunc("POST /api/entries", s.addEntry)
 	mux.HandleFunc("POST /api/timer/stop", s.stopTimer)
 	mux.HandleFunc("POST /api/prompts", s.answerPrompt)

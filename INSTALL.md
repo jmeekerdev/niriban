@@ -409,6 +409,10 @@ After that the app opens straight to the board. If the cookie is ever cleared, o
 - **Day:** shows any day's timeline, with neighbouring segments joined and brief switches folded.
   **Edit** or **Add** credits a span by hand (relabel, set a ticket, mark it a meeting, or ignore it), exactly as
   `niriban track add` does; the original events are untouched.
+- **Week:** totals for each day of a week, split into focus, meetings and drop-ins/1:1s. Drop-ins/1:1s is time
+  you answered "people" for in an away prompt. Below that is time by task for the week, and a list of today's cards
+  that have been carried over three or more days. Click a day to open it in the Day view. **Week** in the Day
+  view jumps back. Links like `#week/2026-12-01` and `#day/2026-12-01` open a given date.
 
 ### Prompts
 

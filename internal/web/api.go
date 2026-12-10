@@ -329,6 +329,20 @@ func (s *Server) getDay(w http.ResponseWriter, r *http.Request) {
 		Today: live.Totals(report.Summarize(segs, s.MinReport))})
 }
 
+func (s *Server) getWeek(w http.ResponseWriter, r *http.Request) {
+	date := r.URL.Query().Get("date")
+	if _, err := live.WeekDays(date, s.Now()); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	wk, err := live.LoadWeek(r.Context(), s.Store, date, s.Now(), s.Opt, s.MinReport)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	reply(w, wk)
+}
+
 // addEntry credits a past span by hand, as `niriban track add` does.
 func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 	var in struct {

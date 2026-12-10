@@ -41,6 +41,7 @@ type Current struct {
 type Today struct {
 	TrackedSec int64   `json:"tracked_sec"`
 	MeetingSec int64   `json:"meeting_sec"`
+	PeopleSec  int64   `json:"people_sec"`
 	Contexts   []Total `json:"contexts"`
 	Tasks      []Total `json:"tasks"`
 	Users      []Total `json:"users,omitempty"`
@@ -139,7 +140,7 @@ func current(g attrib.Segment, now time.Time) *Current {
 
 // Totals is a summary in its stream form.
 func Totals(s report.Summary) Today {
-	return Today{TrackedSec: secs(s.Tracked), MeetingSec: secs(s.Meetings),
+	return Today{TrackedSec: secs(s.Tracked), MeetingSec: secs(s.Meetings), PeopleSec: secs(s.People),
 		Contexts: totals(s.Contexts), Tasks: totals(s.Tasks), Users: totals(s.Users)}
 }
 

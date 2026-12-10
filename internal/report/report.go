@@ -22,6 +22,7 @@ type Total struct {
 // Summary is one day's totals.
 type Summary struct {
 	Tracked, Meetings time.Duration
+	People            time.Duration // unplanned drop-ins and 1:1s logged from away prompts
 	First, Last       time.Time
 	Contexts, Tasks   []Total
 	Users             []Total // focused time per user; empty unless another user's windows appear
@@ -29,6 +30,9 @@ type Summary struct {
 
 // You names the reporting user in the users section.
 const You = "you"
+
+// PeopleLabel heads manual entries for unplanned time with people; a note may follow after ": ".
+const PeopleLabel = "Drop-in / 1:1"
 
 // Unassigned names time with no task.
 const Unassigned = "Unassigned"
@@ -46,6 +50,9 @@ func Summarize(segs []attrib.Segment, minReport time.Duration) Summary {
 		s.Tracked += g.Duration()
 		if g.Meeting {
 			s.Meetings += g.Duration()
+		}
+		if !g.Meeting && (g.Label == PeopleLabel || strings.HasPrefix(g.Label, PeopleLabel+": ")) {
+			s.People += g.Duration()
 		}
 		contexts = add(contexts, g.Label, g.Duration())
 		tasks = add(tasks, cmp.Or(g.Task, Unassigned), g.Duration())

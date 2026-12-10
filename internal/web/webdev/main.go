@@ -66,6 +66,7 @@ func main() {
 		tr.Add(evs...)
 	}
 	seed(add)
+	seedWeek(add, st)
 	if *nudges {
 		seedNudges(tr, add, st)
 	}
@@ -99,6 +100,37 @@ func seed(add func(...event.Event)) {
 		entry(10, 40, 40, "SSH: db-03", "OPS-102", false),
 		entry(11, 30, 20, "Write notes", "", false),
 	)
+}
+
+// seedWeek fills the past nine days and plans one task on four of them, so it shows as carried over.
+func seedWeek(add func(...event.Event), st *store.Store) {
+	ctx, now := context.Background(), time.Now()
+	mid := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	entry := func(from time.Time, mins int, label, task string, meeting bool) event.Event {
+		return event.Event{TS: from, Source: "manual", Kind: "entry", UID: os.Getuid(), Data: map[string]any{
+			"from_ms": from.UnixMilli(), "to_ms": from.Add(time.Duration(mins) * time.Minute).UnixMilli(),
+			"label": label, "task": task, "meeting": meeting}}
+	}
+	stuck, err := st.AddTask(ctx, "", "Migrate backup jobs", now)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for n := 1; n <= 9; n++ {
+		day := mid.AddDate(0, 0, -n)
+		if wd := day.Weekday(); wd == time.Saturday || wd == time.Sunday {
+			continue
+		}
+		at := day.Add(9 * time.Hour)
+		add(entry(at, 30, "Standup", "", true),
+			entry(at.Add(30*time.Minute), 60+10*n, "Jira OPS-102", "OPS-102", false),
+			entry(at.Add(3*time.Hour), 15+5*(n%3), "Drop-in / 1:1", "", false),
+			entry(at.Add(4*time.Hour), 90-5*n, "Terminal: infra", "OPS-7", false))
+		if n <= 4 {
+			if err := st.SetPlan(ctx, day.Format(time.DateOnly), []int64{stuck.ID}); err != nil {
+				log.Fatal(err)
+			}
+		}
+	}
 }
 
 // seedNudges: away from 40 to 5 minutes ago, back on a timer, and the working day ended 35 minutes ago.

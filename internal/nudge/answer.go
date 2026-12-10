@@ -9,12 +9,13 @@ import (
 	"time"
 
 	"github.com/jmeekerdev/niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/report"
 )
 
 // Choices lists each prompt kind's answers; away answers that name work log the absence as that.
 var Choices = map[string][]string{"away": {"people", "meeting", "break", "ignore"}, "eod": {"done"}}
 
-var awayLabels = map[string]string{"people": "Drop-in / 1:1", "meeting": "Meeting"}
+var awayLabels = map[string]string{"people": report.PeopleLabel, "meeting": "Meeting"}
 
 // Answer returns the events recording the user's choice: always a dismissal, plus any time entry.
 func Answer(id, choice, note string) ([]event.Wire, error) {

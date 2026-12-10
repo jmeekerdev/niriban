@@ -122,3 +122,15 @@ func TestTimelineJSONEmptyIsArray(t *testing.T) {
 		t.Fatalf("got %q", b.String())
 	}
 }
+
+func TestPeopleTimeIsDropInsNotMeetings(t *testing.T) {
+	s := Summarize([]attrib.Segment{
+		seg(0, 20, PeopleLabel, ""),
+		seg(20, 30, PeopleLabel+": Sam", ""),
+		seg(30, 60, "Meeting", ""),
+		seg(60, 70, "Drop-in notes", ""),
+	}, 0)
+	if s.People != 30*time.Minute || s.Meetings != 30*time.Minute {
+		t.Fatalf("people %v meetings %v", s.People, s.Meetings)
+	}
+}
