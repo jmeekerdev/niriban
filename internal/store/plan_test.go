@@ -146,3 +146,21 @@ func TestPlanningDroppedTicketRevivesIt(t *testing.T) {
 		t.Fatalf("tasks: %+v", tasks)
 	}
 }
+
+func TestOpenPlannedCountsUnfinishedTasks(t *testing.T) {
+	s, _ := openTemp(t)
+	ctx := context.Background()
+	now := time.UnixMilli(1_800_000_000_000)
+	a, _ := s.AddTask(ctx, "", "a", now)
+	b, _ := s.AddTask(ctx, "", "b", now)
+	c, _ := s.AddTask(ctx, "", "c", now)
+	s.SetPlan(ctx, "2027-01-04", []int64{a.ID, b.ID, c.ID})
+	s.SetDone(ctx, b.ID, now)
+	s.DropTask(ctx, c.ID, now)
+	if n, err := s.OpenPlanned(ctx, "2027-01-04"); err != nil || n != 1 {
+		t.Fatalf("open %d, %v", n, err)
+	}
+	if n, _ := s.OpenPlanned(ctx, "2027-01-05"); n != 0 {
+		t.Fatalf("other day %d", n)
+	}
+}

@@ -111,5 +111,30 @@ Singleton {
 
     Timer { id: reload; interval: 1500; onTriggered: root.loadSegments() }
 
+    // Prompts (an absence, the end of the day); answered ones hide at once, before the stream drops them.
+    readonly property var prompts: (state?.prompts ?? []).filter(p => !answered.includes(p.id))
+    property var answered: []
+
+    function answer(id, choice) {
+        answered = answered.concat([id]);
+        if (choice === "review") {
+            run(["web", "-open", "-review"]);
+            choice = "done";
+        }
+        run(["nudge", "answer", id, choice]);
+    }
+
+    // run starts a fire-and-forget niriban command; each gets its own process so none is dropped.
+    function run(args) {
+        const p = runner.createObject(root, { command: [root.bin].concat(args) });
+        p.exited.connect(() => p.destroy());
+        p.running = true;
+    }
+
+    Component {
+        id: runner
+        Process {}
+    }
+
     function openToday() { Ui.toggleDrawer("today"); }
 }

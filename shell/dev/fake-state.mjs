@@ -1,5 +1,5 @@
 // Fake niriban state stream for headless development. Usage: node dev/fake-state.mjs <socket> [scenario]
-// Scenarios: work (default), meeting, away, ai, low.
+// Scenarios: work (default), meeting, away, ai, low, nudge (work plus both prompts).
 import net from "node:net";
 import fs from "node:fs";
 
@@ -18,8 +18,14 @@ const current = {
   away: null,
   ai: { label: "Claude Code: niriban (ai)", user: "ai", task: "OPS-412", confidence: "high", sec: 6 * 60 },
   low: { label: "Browser", confidence: "low", sec: 3 * 60 },
+  nudge: { label: "Slack: #ops", confidence: "high", sec: 2 * 60 },
 }[scenario];
-const state = () => ({ at: now(), day: now().slice(0, 10), current: current ? { ...current, since: now() } : null, today });
+const ago = min => new Date(Date.now() - min * 60000).toISOString();
+const prompts = scenario !== "nudge" ? undefined : [
+  { id: "away:1-2", kind: "away", from: ago(27), to: ago(2), sec: 25 * 60, resume: { label: "Terminal: niriban", task: "OPS-412", sec: 96 * 60 } },
+  { id: "eod:" + now().slice(0, 10), kind: "eod", open: 2 },
+];
+const state = () => ({ at: now(), day: now().slice(0, 10), current: current ? { ...current, since: now() } : null, today, prompts });
 
 try { fs.unlinkSync(sockPath); } catch {}
 fs.mkdirSync(sockPath.replace(/\/[^/]+$/, ""), { recursive: true });

@@ -92,9 +92,9 @@ PanelWindow {
                 ColumnLayout {
                     width: parent.width
                     spacing: Theme.px(12)
+                    DayCard {}
                     NowCard {}
                     JiraCard {}
-                    DayCard {}
                     Breakdown { title: "Where the time went"; items: Niriban.today.contexts }
                     Breakdown { title: "Tasks"; items: Niriban.today.tasks; tasks: true }
                     WorklogCard {}

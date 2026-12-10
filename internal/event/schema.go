@@ -59,6 +59,9 @@ var schemas = map[string]map[string]fields{
 		"stop":  {},
 		"entry": {"from_ms": tInt, "to_ms": tInt, "label": tString, "task": tString, "meeting": tBool, "ignore": tBool},
 	},
+	"nudge": { // answers to prompts, from `niriban nudge`
+		"dismiss": {"id": tString, "choice": tString},
+	},
 	"sync": {
 		"job_result": {"job_id": tString, "status": tString, "error": tString, "url": tString},
 	},

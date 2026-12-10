@@ -9,6 +9,7 @@ import (
 
 	"github.com/jmeekerdev/niriban/internal/attrib"
 	"github.com/jmeekerdev/niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/nudge"
 	"github.com/jmeekerdev/niriban/internal/report"
 )
 
@@ -17,10 +18,11 @@ const Lookback = 12 * time.Hour
 
 // State is one message on the state stream.
 type State struct {
-	At      time.Time `json:"at"`
-	Day     string    `json:"day"`
-	Current *Current  `json:"current"` // nil while away, idle or locked
-	Today   Today     `json:"today"`
+	At      time.Time      `json:"at"`
+	Day     string         `json:"day"`
+	Current *Current       `json:"current"` // nil while away, idle or locked
+	Today   Today          `json:"today"`
+	Prompts []nudge.Prompt `json:"prompts,omitempty"` // questions for the user, see package nudge
 }
 
 // Current is the context being credited right now.
@@ -55,6 +57,8 @@ type Tracker struct {
 	opt       *attrib.Options
 	minReport time.Duration
 	changed   chan struct{}
+	nudges    *nudge.Config
+	openPlan  func(day string) int
 
 	mu  sync.Mutex
 	evs []event.Event
@@ -62,6 +66,11 @@ type Tracker struct {
 
 func NewTracker(opt *attrib.Options, minReport time.Duration) *Tracker {
 	return &Tracker{opt: opt, minReport: minReport, changed: make(chan struct{}, 1)}
+}
+
+// Nudge turns on prompts; openPlan counts a day's unfinished planned tasks.
+func (t *Tracker) Nudge(c nudge.Config, openPlan func(day string) int) {
+	t.nudges, t.openPlan = &c, openPlan
 }
 
 // Add records events in time order, at the store's millisecond precision.
@@ -99,11 +108,22 @@ func (t *Tracker) State(now time.Time) State {
 	}
 	t.evs = slices.Delete(t.evs, 0, keep)
 	segs := attrib.Build(t.evs, from, now, t.opt)
+	var in nudge.Input
+	if t.nudges != nil {
+		in = nudge.Input{Now: now, Away: attrib.Away(t.evs, from, now), Segments: segs, Dismissed: nudge.Dismissed(t.evs)}
+	}
 	t.mu.Unlock()
 
 	s := State{At: now, Day: from.Format(time.DateOnly), Today: Totals(report.Summarize(segs, t.minReport))}
 	if n := len(segs); n > 0 && !segs[n-1].End.Before(now) {
 		s.Current = current(segs[n-1], now)
+	}
+	if t.nudges != nil {
+		if c := s.Current; c != nil {
+			in.Current = &nudge.Current{Label: c.Label, Task: c.Task, Meeting: c.Meeting}
+		}
+		in.OpenPlan = func() int { return t.openPlan(s.Day) }
+		s.Prompts = t.nudges.Prompts(in)
 	}
 	return s
 }

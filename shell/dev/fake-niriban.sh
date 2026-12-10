@@ -5,6 +5,10 @@ if [ "$1" = track ]; then
   printf '%s\n' "$*" >> "$XDG_RUNTIME_DIR/track.log"
   exit 0
 fi
+if [ "$1" = nudge ] || [ "$1" = web ]; then
+  printf '%s\n' "$*" >> "$XDG_RUNTIME_DIR/nudge.log"
+  exit 0
+fi
 if [ "$1" = jira ]; then
   shift
   printf '%s\n' "$*" >> "$XDG_RUNTIME_DIR/jira.log"

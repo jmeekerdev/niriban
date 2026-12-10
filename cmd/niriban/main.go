@@ -24,6 +24,7 @@ var commands = map[string]command{
 	"today":      {"show where today's time went, by context and task", runToday},
 	"timeline":   {"show today's attributed segments in order", runTimeline},
 	"track":      {"start/stop your own timer, or add or correct past time", runTrack},
+	"nudge":      {"answer a prompt (an absence, the end-of-day review)", runNudge},
 	"jira":       {"list, search and create tickets; open a workspace for one", runJira},
 	"worklog":    {"review the day's ticket time and log it to Jira", runWorklog},
 	"state":      {"stream live state as JSON lines (-once for one)", runState},

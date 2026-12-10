@@ -35,6 +35,28 @@ type Config struct {
 	JiraProjects      []string `toml:"jira_projects"`
 	Rules             []Rule   `toml:"rules"`
 	Jira              Jira     `toml:"jira"`
+	Nudges            Nudges   `toml:"nudges"`
+}
+
+// Nudges bounds when niriban asks about absences and the end of the day.
+type Nudges struct {
+	Enabled  bool     `toml:"enabled"`
+	AwayMin  Duration `toml:"away_min"` // ask about absences at least this long...
+	AwayMax  Duration `toml:"away_max"` // ...and no longer
+	DayStart Clock    `toml:"day_start"`
+	DayEnd   Clock    `toml:"day_end"` // the end-of-day review is offered from here
+}
+
+func (n Nudges) validate() error {
+	switch {
+	case n.AwayMin.Duration <= 0:
+		return errors.New("nudges.away_min must be positive")
+	case n.AwayMax.Duration <= n.AwayMin.Duration:
+		return errors.New("nudges.away_max must be longer than away_min")
+	case n.DayEnd.Duration <= n.DayStart.Duration:
+		return errors.New("nudges.day_end must be after day_start")
+	}
+	return nil
 }
 
 // Jira connects to a Jira Cloud site; it is off until url is set.
@@ -145,6 +167,22 @@ func (d *Duration) UnmarshalText(b []byte) error {
 
 func (d Duration) MarshalText() ([]byte, error) { return []byte(d.String()), nil }
 
+// Clock is a time of day like "17:30", held as its offset from midnight.
+type Clock struct{ time.Duration }
+
+func (c *Clock) UnmarshalText(b []byte) error {
+	t, err := time.Parse("15:04", string(b))
+	if err != nil {
+		return fmt.Errorf("want HH:MM, got %q", b)
+	}
+	c.Duration = time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute
+	return nil
+}
+
+func (c Clock) MarshalText() ([]byte, error) {
+	return fmt.Appendf(nil, "%02d:%02d", int(c.Hours()), int(c.Minutes())%60), nil
+}
+
 // PwDump is the packaged pw-dump binary, set with -ldflags -X; it stands in for a bare "pw-dump" at run time.
 var PwDump string
 
@@ -179,6 +217,8 @@ func Default() Config {
 			{"alacritty", "--working-directory", "{dir}"},
 			{"alacritty", "--working-directory", "{dir}", "-e", "sudo", "-iu", "{ai_user}", "--", "sh", "-c", `cd '{dir}' && exec "$SHELL" -l`},
 		}},
+		Nudges: Nudges{Enabled: true, AwayMin: Duration{5 * time.Minute}, AwayMax: Duration{time.Hour},
+			DayStart: Clock{8 * time.Hour}, DayEnd: Clock{17 * time.Hour}},
 	}
 }
 
@@ -218,6 +258,9 @@ func (c Config) Validate() error {
 		}
 	}
 	if err := c.Jira.validate(); err != nil {
+		return err
+	}
+	if err := c.Nudges.validate(); err != nil {
 		return err
 	}
 	host, _, err := net.SplitHostPort(c.HTTPAddr)

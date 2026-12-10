@@ -33,14 +33,18 @@ func webRun(d webDeps, args []string) error {
 	fs := flag.NewFlagSet("web", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	open := fs.Bool("open", false, "open the link in the default browser")
+	review := fs.Bool("review", false, "go straight to the end-of-day review")
 	if err := fs.Parse(args); err != nil {
-		return fmt.Errorf("%w\nusage: niriban web [-open]", err)
+		return fmt.Errorf("%w\nusage: niriban web [-open] [-review]", err)
 	}
 	tok, err := d.token()
 	if err != nil {
 		return err
 	}
 	url := "http://" + d.addr + "/login?t=" + tok
+	if *review {
+		url += "#review" // the redirect after sign-in keeps the fragment
+	}
 	if *open {
 		return d.open(url)
 	}

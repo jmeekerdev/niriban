@@ -348,3 +348,16 @@ func TestDoneStaysLocalWhenFinishingIsOff(t *testing.T) {
 		t.Fatalf("finished %v notice %+v", r.jira.finished, b.Notice)
 	}
 }
+
+func TestAnswerAPromptEmitsItsEvents(t *testing.T) {
+	r := newRig(t)
+	if code := r.do(t, "POST", "/api/prompts", `{"id":"away:1000-61000","choice":"meeting","note":"design"}`, nil); code != 204 {
+		t.Fatalf("answer: %d", code)
+	}
+	if len(r.sent) != 2 || r.sent[0].Data["label"] != "Meeting: design" || r.sent[1].Kind != "dismiss" {
+		t.Fatalf("sent %+v", r.sent)
+	}
+	if code := r.do(t, "POST", "/api/prompts", `{"id":"eod:2027-01-04","choice":"people"}`, nil); code != 400 {
+		t.Fatalf("bad choice: %d", code)
+	}
+}

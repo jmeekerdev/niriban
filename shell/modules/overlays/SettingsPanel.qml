@@ -139,6 +139,7 @@ Overlay {
                                     onEditingFinished: root.s.jiraProject = text.trim().toUpperCase()
                                 }
                             }
+                            Row2 { label: "Tickets listed"; Stepper { value: root.s.jiraRows; step: 1; min: 3; max: 10; onChanged: v => root.s.jiraRows = v } }
                         }
 
                         Group {

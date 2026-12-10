@@ -14,6 +14,7 @@ import (
 	"github.com/jmeekerdev/niriban/internal/event"
 	"github.com/jmeekerdev/niriban/internal/jira"
 	"github.com/jmeekerdev/niriban/internal/live"
+	"github.com/jmeekerdev/niriban/internal/nudge"
 	"github.com/jmeekerdev/niriban/internal/report"
 	"github.com/jmeekerdev/niriban/internal/store"
 )
@@ -357,6 +358,26 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 		"label": label, "task": task, "meeting": in.Meeting, "ignore": in.Ignore,
 		"from_ms": from.UnixMilli(), "to_ms": to.UnixMilli()}})
 	done(w, err)
+}
+
+// answerPrompt records the answer to a prompt from the state stream, as `niriban nudge answer` does.
+func (s *Server) answerPrompt(w http.ResponseWriter, r *http.Request) {
+	var in struct{ ID, Choice, Note string }
+	if !decode(w, r, &in) {
+		return
+	}
+	ws, err := nudge.Answer(in.ID, in.Choice, in.Note)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	for _, e := range ws {
+		if err := s.Emit(e); err != nil {
+			fail(w, err)
+			return
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) stopTimer(w http.ResponseWriter, r *http.Request) {

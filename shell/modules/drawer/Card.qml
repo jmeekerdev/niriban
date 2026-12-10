@@ -7,12 +7,13 @@ import qs.components
 Glass {
     id: root
     property string title: ""
+    property bool collapsed: false // only the header shows
     property alias headerExtra: extra.data
     default property alias body: col.data
     color: Theme.card
     shadow: false
     Layout.fillWidth: true
-    implicitHeight: col.implicitHeight + head.implicitHeight + Theme.pad * 2 + (title ? Theme.px(8) : 0)
+    implicitHeight: (collapsed ? 0 : col.implicitHeight + (title ? Theme.px(8) : 0)) + head.implicitHeight + Theme.pad * 2
 
     RowLayout {
         id: head
@@ -25,6 +26,7 @@ Glass {
     }
     ColumnLayout {
         id: col
+        visible: !root.collapsed
         x: Theme.pad
         y: root.title ? head.y + head.implicitHeight + Theme.px(8) : Theme.pad
         width: parent.width - Theme.pad * 2

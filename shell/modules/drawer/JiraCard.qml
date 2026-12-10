@@ -12,10 +12,17 @@ Card {
     title: "Jira"
     visible: Jira.enabled
     property bool creating: false
+    property bool showAll: false
+    collapsed: Settings.s.jiraCollapsed
 
     headerExtra: [
         IconButton { icon: "plus"; tip: "New ticket"; onClicked: { root.creating = !root.creating; if (root.creating) summary.forceActiveFocus(); } },
-        IconButton { icon: "refresh"; tip: "Refresh"; onClicked: Jira.refresh() }
+        IconButton { icon: "refresh"; tip: "Refresh"; onClicked: Jira.refresh() },
+        IconButton {
+            icon: Settings.s.jiraCollapsed ? "chev-d" : "chev-u"
+            tip: Settings.s.jiraCollapsed ? "Show tickets" : "Hide tickets"
+            onClicked: Settings.s.jiraCollapsed = !Settings.s.jiraCollapsed
+        }
     ]
 
     ColumnLayout {
@@ -63,7 +70,7 @@ Card {
     }
 
     Repeater {
-        model: Jira.issues.slice(0, 10)
+        model: Jira.issues.slice(0, root.showAll ? 10 : Settings.s.jiraRows)
         Rectangle {
             id: issue
             required property var modelData
@@ -94,6 +101,14 @@ Card {
                 IconButton { icon: "play"; tip: "Start a timer on it"; onClicked: Niriban.track(T.startArgs({ label: J.issueLabel(issue.modelData), task: issue.modelData.key })) }
             }
         }
+    }
+
+    IconButton {
+        readonly property int hidden: Math.min(10, Jira.issues.length) - Settings.s.jiraRows
+        visible: hidden > 0
+        icon: root.showAll ? "chev-u" : "chev-d"
+        label: root.showAll ? "Fewer" : hidden + " more"
+        onClicked: root.showAll = !root.showAll
     }
 
     function create(next) {

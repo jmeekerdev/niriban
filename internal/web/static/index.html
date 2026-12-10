@@ -15,12 +15,15 @@
   <nav>
     <a href="#board" data-view="board">Board</a>
     <a href="#day" data-view="day">Day</a>
+    <a href="#review" data-view="review">Review</a>
   </nav>
   <div id="now" class="now" aria-live="polite"></div>
 </header>
+<div id="prompts" class="prompts" aria-live="polite"></div>
 <main>
   <section id="board-view" class="board" aria-label="Board"></section>
   <section id="day-view" class="day" aria-label="Day" hidden></section>
+  <section id="review-view" class="review-view" aria-label="End-of-day review" hidden></section>
 </main>
 <div id="toast" class="toast" role="status" hidden></div>
 </body>

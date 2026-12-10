@@ -17,6 +17,7 @@ import (
 	"github.com/jmeekerdev/niriban/internal/event"
 	"github.com/jmeekerdev/niriban/internal/jira"
 	"github.com/jmeekerdev/niriban/internal/live"
+	"github.com/jmeekerdev/niriban/internal/nudge"
 	"github.com/jmeekerdev/niriban/internal/store"
 	"github.com/jmeekerdev/niriban/internal/web"
 )
@@ -43,6 +44,7 @@ func (fakeJira) Finish(key string) (string, error) {
 func main() {
 	addr := flag.String("addr", "127.0.0.1:47399", "listen address")
 	dir := flag.String("dir", "", "data directory (default: a new temp dir)")
+	nudges := flag.Bool("nudges", false, "seed an absence and a working day that has just ended, to show both prompts")
 	flag.Parse()
 	if *dir == "" {
 		*dir, _ = os.MkdirTemp("", "niriban-webdev")
@@ -64,6 +66,9 @@ func main() {
 		tr.Add(evs...)
 	}
 	seed(add)
+	if *nudges {
+		seedNudges(tr, add, st)
+	}
 	go live.Run(context.Background(), tr, hub, 5*time.Second)
 
 	srv := &web.Server{Store: st, Hub: hub, Opt: opt, MinReport: time.Minute, Jira: fakeJira{}, FinishTickets: true, Token: "dev", Addr: *addr,
@@ -94,4 +99,20 @@ func seed(add func(...event.Event)) {
 		entry(10, 40, 40, "SSH: db-03", "OPS-102", false),
 		entry(11, 30, 20, "Write notes", "", false),
 	)
+}
+
+// seedNudges: away from 40 to 5 minutes ago, back on a timer, and the working day ended 35 minutes ago.
+func seedNudges(tr *live.Tracker, add func(...event.Event), st *store.Store) {
+	now := time.Now()
+	mid := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	tr.Nudge(nudge.Config{AwayMin: 5 * time.Minute, AwayMax: time.Hour, Fresh: 30 * time.Minute,
+		DayEnd: now.Add(-35 * time.Minute).Sub(mid)}, func(day string) int {
+		n, _ := st.OpenPlanned(context.Background(), day)
+		return n
+	})
+	ev := func(ago time.Duration, source, kind string, data map[string]any) event.Event {
+		return event.Event{TS: now.Add(-ago), Source: source, Kind: kind, UID: os.Getuid(), Data: data}
+	}
+	add(ev(40*time.Minute, "idle", "start", map[string]any{}), ev(5*time.Minute, "idle", "end", map[string]any{}),
+		ev(5*time.Minute, "manual", "start", map[string]any{"label": "Write notes", "task": "", "meeting": false}))
 }

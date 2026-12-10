@@ -80,3 +80,8 @@ export function moves(card, from, to, pos = -1) {
   }
   return null;
 }
+
+// review lists the day's unfinished planned work for the end-of-day review, most time first.
+export function review(cols) {
+  return [...cols.progress, ...cols.today].sort((a, b) => b.sec - a.sec);
+}

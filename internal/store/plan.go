@@ -136,6 +136,14 @@ func (s *Store) Plan(ctx context.Context, day string) ([]PlanItem, error) {
 	return out, rows.Err()
 }
 
+// OpenPlanned counts a day's planned tasks that are neither done nor dropped.
+func (s *Store) OpenPlanned(ctx context.Context, day string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM plan_items p JOIN tasks t ON t.id = p.task_id
+		WHERE p.day = ? AND t.done_ms IS NULL AND t.dropped_ms IS NULL`, day).Scan(&n)
+	return n, err
+}
+
 // SetPlan makes ids the day's plan in that order, keeping each remaining item's start time.
 func (s *Store) SetPlan(ctx context.Context, day string, ids []int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {

@@ -223,3 +223,43 @@ func TestJiraCommandsFillPlaceholders(t *testing.T) {
 		t.Fatalf("with ai_user: %q", cmds)
 	}
 }
+
+func TestNudgeSettings(t *testing.T) {
+	n := Default().Nudges
+	if !n.Enabled || n.AwayMin.Duration != 5*time.Minute || n.AwayMax.Duration != time.Hour ||
+		n.DayStart.Duration != 8*time.Hour || n.DayEnd.Duration != 17*time.Hour {
+		t.Fatalf("defaults %+v", n)
+	}
+	path := filepath.Join(t.TempDir(), "c.toml")
+	os.WriteFile(path, []byte("[nudges]\nday_end = \"16:30\"\naway_min = \"10m\"\n"), 0o600)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Nudges.DayEnd.Duration != 16*time.Hour+30*time.Minute || cfg.Nudges.AwayMin.Duration != 10*time.Minute {
+		t.Fatalf("loaded %+v", cfg.Nudges)
+	}
+	if b, _ := cfg.Nudges.DayEnd.MarshalText(); string(b) != "16:30" {
+		t.Fatalf("marshal %q", b)
+	}
+}
+
+func TestValidateNudges(t *testing.T) {
+	for name, mod := range map[string]func(*Nudges){
+		"end before start": func(n *Nudges) { n.DayEnd = n.DayStart },
+		"max below min":    func(n *Nudges) { n.AwayMax = n.AwayMin },
+		"no minimum":       func(n *Nudges) { n.AwayMin.Duration = 0 },
+	} {
+		c := Default()
+		mod(&c.Nudges)
+		if c.Validate() == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	for _, s := range []string{"25:00", "8", "08:60", "noon"} {
+		var c Clock
+		if c.UnmarshalText([]byte(s)) == nil {
+			t.Errorf("clock %q accepted", s)
+		}
+	}
+}

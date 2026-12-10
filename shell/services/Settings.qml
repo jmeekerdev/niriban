@@ -47,6 +47,8 @@ Singleton {
             property string dateFormat: "short" // short | us | long | iso | off, or a Qt date pattern
             property int weekStart: 1          // 0 = Sunday, 1 = Monday
             property string jiraProject: ""    // project key for tickets made here; empty uses config.toml
+            property int jiraRows: 5           // tickets listed in the drawer before "more"
+            property bool jiraCollapsed: false
             property bool showWindowTitle: true
             property real dailyGoalHours: 6
             // Session

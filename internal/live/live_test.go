@@ -13,6 +13,7 @@ import (
 	"github.com/jmeekerdev/niriban/internal/attrib"
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/event"
+	"github.com/jmeekerdev/niriban/internal/nudge"
 )
 
 var day = time.Date(2026, 12, 7, 0, 0, 0, 0, time.Local)
@@ -176,5 +177,37 @@ func TestSubscribeGetsLatestThenStops(t *testing.T) {
 	stop()
 	if _, open := <-lines; open {
 		t.Fatal("channel still open after stop")
+	}
+}
+
+func TestStateCarriesNudges(t *testing.T) {
+	tr := tracker(t)
+	asked := ""
+	tr.Nudge(nudge.Config{AwayMin: 5 * time.Minute, AwayMax: time.Hour, Fresh: 30 * time.Minute,
+		DayStart: 8 * time.Hour, DayEnd: 17 * time.Hour}, func(d string) int { asked = d; return 3 })
+	tr.Add(beats(at(9, 0), at(17, 10))...)
+	tr.Add(focus(at(9, 0), "foot", "zsh"),
+		event.Event{TS: at(10, 0), Source: "idle", Kind: "start", Data: map[string]any{}},
+		event.Event{TS: at(10, 25), Source: "idle", Kind: "end", Data: map[string]any{}})
+
+	s := tr.State(at(10, 30))
+	if len(s.Prompts) != 1 || s.Prompts[0].Kind != "away" || s.Prompts[0].Sec != 25*60 {
+		t.Fatalf("prompts %+v", s.Prompts)
+	}
+	tr.Add(event.Event{TS: at(10, 31), Source: "nudge", Kind: "dismiss", Data: map[string]any{"id": s.Prompts[0].ID, "choice": "break"}})
+	if s := tr.State(at(10, 32)); len(s.Prompts) != 0 {
+		t.Fatalf("after answer: %+v", s.Prompts)
+	}
+	if s := tr.State(at(17, 5)); len(s.Prompts) != 1 || s.Prompts[0].Open != 3 || asked != "2026-12-07" {
+		t.Fatalf("eod %+v (asked %q)", s.Prompts, asked)
+	}
+}
+
+func TestNoNudgesUnlessEnabled(t *testing.T) {
+	tr := tracker(t)
+	tr.Add(beats(at(9, 0), at(17, 10))...)
+	tr.Add(focus(at(9, 0), "foot", "zsh"))
+	if s := tr.State(at(17, 5)); s.Prompts != nil {
+		t.Fatalf("prompts %+v", s.Prompts)
 	}
 }

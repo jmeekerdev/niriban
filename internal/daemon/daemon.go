@@ -25,6 +25,7 @@ import (
 	"github.com/jmeekerdev/niriban/internal/jira"
 	"github.com/jmeekerdev/niriban/internal/live"
 	"github.com/jmeekerdev/niriban/internal/niriws"
+	"github.com/jmeekerdev/niriban/internal/nudge"
 	"github.com/jmeekerdev/niriban/internal/store"
 	"github.com/jmeekerdev/niriban/internal/web"
 )
@@ -42,8 +43,9 @@ type Daemon struct {
 }
 
 const (
-	queueSize = 4096
-	stateTick = 15 * time.Second
+	queueSize  = 4096
+	stateTick  = 15 * time.Second
+	nudgeFresh = 30 * time.Minute // ask about an absence only this soon after it ends
 )
 
 // Run serves until ctx ends. It returns an error only if startup fails.
@@ -68,6 +70,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 	tracker, err := d.loadTracker(st, opt)
 	if err != nil {
 		return err
+	}
+	if n := d.Config.Nudges; n.Enabled {
+		tracker.Nudge(nudge.Config{AwayMin: n.AwayMin.Duration, AwayMax: n.AwayMax.Duration, Fresh: nudgeFresh,
+			DayStart: n.DayStart.Duration, DayEnd: n.DayEnd.Duration}, d.openPlan(st))
 	}
 	hub := live.NewHub()
 	stateLn, err := ingest.Listen(ingest.SocketSpec{Path: d.Paths.StateSocket(), Mode: 0o600, DirMode: 0o700})
@@ -152,6 +158,17 @@ func (d *Daemon) Run(ctx context.Context) error {
 	<-writerDone
 	d.Log.Info("niriban daemon stopped")
 	return nil
+}
+
+// openPlan counts a day's unfinished planned tasks, as none when the store fails.
+func (d *Daemon) openPlan(st *store.Store) func(day string) int {
+	return func(day string) int {
+		n, err := st.OpenPlanned(context.Background(), day)
+		if err != nil {
+			d.Log.Warn("could not count the day's plan", "err", err)
+		}
+		return n
+	}
 }
 
 // tidyWorkspaces drops the name of a ticket workspace once its last window closes, so Niri removes it.

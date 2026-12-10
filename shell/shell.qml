@@ -22,6 +22,7 @@ ShellRoot {
             Bar { modelData: perScreen.modelData }
             Drawer { modelData: perScreen.modelData }
             Popups { modelData: perScreen.modelData }
+            Nudges { modelData: perScreen.modelData }
             Osd { modelData: perScreen.modelData }
             Launcher { modelData: perScreen.modelData }
             PowerMenu { modelData: perScreen.modelData }

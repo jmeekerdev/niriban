@@ -404,9 +404,25 @@ After that the app opens straight to the board. If the cookie is ever cleared, o
     named Done, or else the first one to a Done-category status. If Jira refuses, for example when the workflow
     needs an In Review step first, the card is still done locally and the board shows why. Set
     `finish_on_done = false` under `[jira]` to keep Done local. Reopening a card doesn't touch Jira.
+- **Review** (`niriban web -open -review`): the end-of-day review. It lists today's unfinished planned cards with
+  their time, each with **Done** or **Carry over**; **Finish review** clears the end-of-day prompt.
 - **Day:** shows any day's timeline, with neighbouring segments joined and brief switches folded.
   **Edit** or **Add** credits a span by hand (relabel, set a ticket, mark it a meeting, or ignore it), exactly as
   `niriban track add` does; the original events are untouched.
+
+### Prompts
+
+niriban asks only two questions, and never while you are away, locked or in a meeting:
+
+- **You were away 25m (10:00–10:25)** on your return from 5–60 minutes idle, locked or asleep during the working
+  day: **Drop-in / 1:1** or **Meeting** logs the span as that, **Break** and **Ignore** leave it uncredited. If you
+  were on a ticket before, **Resume** reopens its workspace. The question lapses 30 minutes after you return.
+- **End of the day** after `day_end`, while today's plan still has open cards: **Review** opens the board's review,
+  **Not today** dismisses it.
+
+They show in the shell under the bar (hidden in Do Not Disturb) and at the top of the web UI. Answers are events,
+so a prompt answered in one place disappears everywhere; from a script, `niriban nudge answer ID CHOICE` with the
+`id` from the state stream's `prompts`.
 
 ### Live state
 
@@ -464,6 +480,13 @@ workspace_root       = "~/work"
 worklog_round_minutes = 15                 # worklogs round each ticket's day to the nearest this
 remove_empty_workspaces = true             # drop a ticket workspace once its last window closes
 finish_on_done       = true                # Done on the board moves the ticket to Done in Jira
+
+[nudges]
+enabled              = true
+away_min             = "5m"                # ask about absences this long...
+away_max             = "1h0m0s"            # ...up to this long
+day_start            = "08:00"             # absences are asked about only between these
+day_end              = "17:00"             # the end-of-day review is offered from here
 ```
 
 ### Label rules

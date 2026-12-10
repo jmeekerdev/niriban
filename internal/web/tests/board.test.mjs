@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { columns, planPos, dur, moves } from "../static/lib/board.mjs";
+import { columns, planPos, dur, moves, review } from "../static/lib/board.mjs";
 
 const board = {
   day: "2027-01-04",
@@ -64,4 +64,9 @@ test("moves says what a drop asks of the server", () => {
 
 test("dur matches the shell", () => {
   assert.equal(dur(0), "0m"); assert.equal(dur(30), "<1m"); assert.equal(dur(65 * 60), "1h 05m");
+});
+
+test("review lists unfinished planned work, most time first", () => {
+  const r = review(columns(board, state));
+  assert.deepEqual(r.map(c => c.id), [1, 2, 5]);
 });

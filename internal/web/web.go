@@ -69,6 +69,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/day", s.getDay)
 	mux.HandleFunc("POST /api/entries", s.addEntry)
 	mux.HandleFunc("POST /api/timer/stop", s.stopTimer)
+	mux.HandleFunc("POST /api/prompts", s.answerPrompt)
 	mux.HandleFunc("GET /api/state", s.streamState)
 	return s.guard(mux)
 }

@@ -1,9 +1,9 @@
 // niriban web UI: the board and the day editor. All logic lives in the daemon and lib/*.mjs.
-import { columns, planPos, moves, dur } from "./lib/board.mjs";
+import { columns, planPos, moves, dur, review } from "./lib/board.mjs";
 import { runs, hhmm, localISO } from "./lib/day.mjs";
 
 const $ = id => document.getElementById(id);
-const ui = { board: null, live: null, day: null, dragging: null, editing: null, liveAt: 0 };
+const ui = { board: null, live: null, day: null, dragging: null, editing: null, liveAt: 0, carried: new Set() };
 
 // h builds an element; strings become text nodes, so nothing user-supplied is parsed as HTML.
 function h(tag, props = {}, ...kids) {
@@ -63,8 +63,36 @@ function connect() {
     ui.live = JSON.parse(m.data);
     ui.liveAt = Date.now();
     renderNow();
-    if (view() === "board" && !ui.dragging) renderBoard();
+    renderPrompts();
+    if (view() !== "day" && !ui.dragging) renderBoard();
   };
+}
+
+// ---- prompts (see package nudge): the same questions the shell asks ----
+
+const awayChoices = [["people", "Drop-in / 1:1"], ["meeting", "Meeting"], ["break", "Break"], ["ignore", "Ignore"]];
+
+function renderPrompts() {
+  const ps = ui.live?.prompts ?? [];
+  $("prompts").replaceChildren(...ps.map(p => p.kind === "away" ? awayPrompt(p) : eodPrompt(p)));
+}
+
+function answer(id, choice) {
+  return act(async () => { await api("POST", "/api/prompts", { id, choice }); toast("Noted"); });
+}
+
+function awayPrompt(p) {
+  const before = p.resume ? ` Before that: ${p.resume.task || p.resume.label} (${dur(p.resume.sec)}).` : "";
+  return h("div", { class: "prompt" },
+    h("span", {}, `You were away ${dur(p.sec)} (${hhmm(p.from)}–${hhmm(p.to)}).${before}`),
+    awayChoices.map(([c, label]) => h("button", { class: "btn small", onclick: () => answer(p.id, c) }, label)));
+}
+
+function eodPrompt(p) {
+  return h("div", { class: "prompt" },
+    h("span", {}, `End of the day: ${p.open} planned item${p.open === 1 ? "" : "s"} still open.`),
+    h("a", { class: "btn small primary", href: "#review" }, "Review"),
+    h("button", { class: "btn small", onclick: () => answer(p.id, "done") }, "Not today"));
 }
 
 // ---- board ----
@@ -92,6 +120,7 @@ const colInfo = [
 
 function renderBoard() {
   if (!ui.board) return;
+  if (view() === "review") return renderReview();
   const cols = columns(ui.board, ui.live);
   $("board-view").replaceChildren(...colInfo.map(([id, name]) => column(id, name, cols[id], cols)));
 }
@@ -143,7 +172,8 @@ function card(c, col) {
   const el = h("li", { class: `card${c.current ? " current" : ""}${c.done ? " done" : ""}`, draggable: "true", tabindex: "0" },
     h("div", { class: "title" }, c.title),
     h("div", { class: "meta" },
-      c.key ? (c.url ? h("a", { class: "chip", href: c.url, target: "_blank", rel: "noopener" }, c.key) : h("span", { class: "chip" }, c.key)) : null,
+      c.key ? (c.url ? h("a", { class: "chip jira", href: c.url, target: "_blank", rel: "noopener", draggable: "false",
+        title: `Open ${c.key} in Jira` }, `${c.key} ↗`) : h("span", { class: "chip" }, c.key)) : null,
       c.status ? h("span", {}, c.status) : null,
       c.deferrals ? h("span", { class: "chip warn", title: `Planned on ${c.deferrals} earlier day(s)` }, `carried ${c.deferrals}×`) : null,
       c.sec ? h("span", { class: "time" }, dur(c.sec)) : null),
@@ -302,26 +332,55 @@ function editForm(r) {
     h("datalist", { id: "labels" }, [...labels].map(l => h("option", { value: l }))));
 }
 
+// ---- end-of-day review ----
+
+function renderReview() {
+  const cols = columns(ui.board, ui.live);
+  const items = review(cols);
+  const row = c => {
+    const kept = ui.carried.has(c.id);
+    return h("li", { class: "review-row" + (kept ? " kept" : "") },
+      h("span", { class: "title" }, c.title),
+      c.key && c.url ? h("a", { class: "chip jira", href: c.url, target: "_blank", rel: "noopener", title: `Open ${c.key} in Jira` }, `${c.key} ↗`) : null,
+      h("span", { class: "time" }, dur(c.sec)),
+      kept ? h("span", { class: "note" }, "carries over to tomorrow") : [
+        h("button", { class: "btn small primary", onclick: () => act(() => run(moves(c, "progress", "done"))),
+          title: c.key && ui.board.jira.finish ? "Finish it and move the ticket to Done in Jira" : "Finish it" }, "Done"),
+        h("button", { class: "btn small", onclick: () => { ui.carried.add(c.id); renderReview(); } }, "Carry over")]);
+  };
+  const finish = () => act(async () => {
+    await api("POST", "/api/prompts", { id: "eod:" + ui.board.day, choice: "done" });
+    toast("Review done. Unfinished work carries over to tomorrow");
+    location.hash = "#board";
+  });
+  $("review-view").replaceChildren(
+    h("h2", {}, "End of the day"),
+    h("p", { class: "note" }, `Tracked today: ${dur(ui.live?.today?.tracked_sec ?? 0)}. Finished: ${cols.done.length}.`),
+    items.length ? h("ol", { class: "review" }, items.map(row)) : h("p", {}, "Nothing planned is left open."),
+    h("button", { class: "btn primary", onclick: finish }, "Finish review"));
+}
+
 // ---- routing ----
 
-function view() { return location.hash === "#day" ? "day" : "board"; }
+function view() { return { "#day": "day", "#review": "review" }[location.hash] ?? "board"; }
 
 function show() {
   const v = view();
   $("board-view").hidden = v !== "board";
   $("day-view").hidden = v !== "day";
+  $("review-view").hidden = v !== "review";
   for (const a of document.querySelectorAll("nav a")) {
     if (a.dataset.view === v) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
   if (v === "day") loadDay(ui.day?.day ?? todayStr());
-  else renderBoard();
+  else { renderBoard(); loadBoard(); }
 }
 
 window.addEventListener("hashchange", show);
-window.addEventListener("focus", () => { if (view() === "board") loadBoard(); });
+window.addEventListener("focus", () => { if (view() !== "day") loadBoard(); });
 setInterval(renderNow, 15000);
-setInterval(() => { if (view() === "board") loadBoard(); }, 60000);
+setInterval(() => { if (view() !== "day") loadBoard(); }, 60000);
 connect();
 loadBoard();
 show();
