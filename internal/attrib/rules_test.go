@@ -16,14 +16,14 @@ func TestRulesFirstMatchWinsWithCaptures(t *testing.T) {
 		t.Fatal(err)
 	}
 	cases := []struct {
-		s      subject
+		s      Subject
 		want   ruleResult
 		wantOK bool
 	}{
-		{subject{AppID: "org.keepassxc.KeePassXC"}, ruleResult{Ignore: true}, true},
-		{subject{URL: "https://wiki.corp/ops/page", Title: "Runbook x"}, ruleResult{Label: "Wiki: ops (Runbook)", Task: "WIKI-1"}, true},
-		{subject{URL: "https://wiki.corp/ops/page", Title: "daily standup"}, ruleResult{Label: "Standup"}, true},
-		{subject{AppID: "foot", Title: "zsh"}, ruleResult{}, false},
+		{Subject{AppID: "org.keepassxc.KeePassXC"}, ruleResult{Ignore: true}, true},
+		{Subject{URL: "https://wiki.corp/ops/page", Title: "Runbook x"}, ruleResult{Label: "Wiki: ops (Runbook)", Task: "WIKI-1"}, true},
+		{Subject{URL: "https://wiki.corp/ops/page", Title: "daily standup"}, ruleResult{Label: "Standup"}, true},
+		{Subject{AppID: "foot", Title: "zsh"}, ruleResult{}, false},
 	}
 	for _, c := range cases {
 		got, ok := rs.apply(c.s)

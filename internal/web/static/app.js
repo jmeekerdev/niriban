@@ -3,6 +3,8 @@ import { columns, planPos, moves, dur, review } from "./lib/board.mjs";
 import { runs, hhmm, localISO } from "./lib/day.mjs";
 import { dayBars, stuck, weekday, shiftWeek } from "./lib/week.mjs";
 import { promptText } from "./lib/prompts.mjs";
+import { fromWindow, fromQuery, describe, clean, same, moveRule, matchedBy } from "./lib/rules.mjs";
+import { splitArgs, joinArgs, windowOf, slug, cleanTemplate, sameTemplate, matchText } from "./lib/templates.mjs";
 
 const $ = id => document.getElementById(id);
 const ui = { board: null, live: null, day: null, week: null, dragging: null, editing: null, liveAt: 0, carried: new Set() };
@@ -293,8 +295,11 @@ function rowList(rows) {
       h("span", { class: "span" }, `${hhmm(r.start)}–${hhmm(r.end)}`),
       h("span", { class: "len" }, dur(r.sec)),
       h("span", { class: "what" }, what),
-      h("button", { class: "btn small", "aria-expanded": String(open), onclick: () => { ui.editing = open ? null : i; renderDay(); } },
-        open ? "Close" : r.kind === "gap" ? "Add" : "Edit"),
+      h("span", { class: "tools" },
+        r.seen && !r.manual ? h("button", { class: "btn small", title: "Make a rule for this window",
+          onclick: () => newRuleFrom(r.seen, r.user ? r.label.replace(` (${r.user})`, "") : r.label) }, "Rule…") : null,
+        h("button", { class: "btn small", "aria-expanded": String(open), onclick: () => { ui.editing = open ? null : i; renderDay(); } },
+          open ? "Close" : r.kind === "gap" ? "Add" : "Edit")),
       open ? editForm(r) : null);
   }));
 }
@@ -399,27 +404,353 @@ function renderReview() {
     h("button", { class: "btn primary", onclick: finish }, "Finish review"));
 }
 
+// ---- rules: relabel or ignore windows, previewed against the last week before saving ----
+
+async function loadRules() {
+  const r = await act(() => api("GET", "/api/rules"));
+  if (r) { ui.rules = { saved: r, draft: r.rules.map(clean), editing: null, preview: null, error: "" }; renderRules(); previewSoon(); }
+  return r;
+}
+
+let previewTimer;
+function previewSoon() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(async () => {
+    const R = ui.rules;
+    try {
+      R.preview = await api("POST", "/api/rules/preview", { rules: R.draft.map(clean) });
+      R.error = "";
+    } catch (e) { R.error = e.message; }
+    renderPreview();
+  }, 300);
+}
+
+const dirty = () => ui.rules && !same(ui.rules.draft, ui.rules.saved.rules);
+
+function changeRules(f) {
+  f(ui.rules);
+  renderRules();
+  previewSoon();
+}
+
+// newRuleFrom drafts a rule from a window the day view shows, then opens it in the editor.
+async function newRuleFrom(seen, label) {
+  if (!ui.rules && !(await loadRules())) return;
+  changeRules(R => { R.draft.push(fromWindow(seen, label)); R.editing = R.draft.length - 1; });
+  location.hash = "#rules";
+}
+
+// draftFromLink adds the rule a check-in asked for, then drops the query so a reload doesn't add it again.
+async function draftFromLink(query) {
+  history.replaceState(null, "", "#rules");
+  const r = fromQuery(query);
+  if (!r || (!ui.rules && !(await loadRules()))) return show();
+  changeRules(R => { R.draft.push(r); R.editing = R.draft.length - 1; });
+  show();
+}
+
+async function saveRules() {
+  const r = await act(() => api("PUT", "/api/rules", { rules: ui.rules.draft.map(clean) }));
+  if (!r) return;
+  Object.assign(ui.rules, { saved: r, draft: r.rules.map(clean), editing: null });
+  toast("Saved. Every view now uses these rules");
+  renderRules();
+  previewSoon();
+}
+
+function where(w) {
+  return [h("span", { class: "where" }, w.url || w.app_id), w.title ? h("span", { class: "title", title: w.title }, w.title) : null];
+}
+
+const said = l => l.ignore ? "ignored" : [l.label, l.task && `[${l.task}]`].filter(Boolean).join(" ");
+
+function windowRow(w, button) {
+  const changed = said(w.before) !== said(w.after);
+  return h("li", { class: "win" },
+    h("span", { class: "len" }, dur(w.sec)),
+    h("span", { class: "what" }, where(w)),
+    h("span", { class: "now-label" }, changed ? [h("s", {}, said(w.before)), " → ", h("b", {}, said(w.after))] : said(w.after)),
+    button ?? h("span"));
+}
+
+function renderRules() {
+  const R = ui.rules;
+  if (!R) return;
+  const bar = h("div", { class: "daybar" },
+    h("h2", { class: "week-title" }, "Rules"),
+    h("span", { class: "totals" },
+      h("button", { class: "btn", id: "rules-discard", hidden: !dirty(), onclick: () => changeRules(R => { R.draft = R.saved.rules.map(clean); R.editing = null; }) }, "Discard changes"),
+      " ",
+      h("button", { class: "btn primary", id: "rules-save", disabled: !dirty(), onclick: saveRules }, "Save")));
+  const fixed = R.saved.fixed.length ? [h("h3", {}, "From config.toml"),
+    h("ol", { class: "rule-list fixed" }, R.saved.fixed.map(r => h("li", { class: "rule" }, h("code", {}, describe(r)), h("span", { class: "chip" }, "read-only"))))] : [];
+  const rule = (r, i) => {
+    const open = R.editing === i;
+    return h("li", { class: "rule" + (open ? " open" : "") },
+      h("code", { "data-desc": String(i) }, describe(r)),
+      h("span", { class: "stat", "data-stat": String(i) }),
+      h("span", { class: "tools" },
+        h("button", { class: "btn small", title: "Move up", "aria-label": "Move up", disabled: i === 0, onclick: () => changeRules(R => { R.draft = moveRule(R.draft, i, i - 1); R.editing = null; }) }, "↑"),
+        h("button", { class: "btn small", title: "Move down", "aria-label": "Move down", disabled: i === R.draft.length - 1, onclick: () => changeRules(R => { R.draft = moveRule(R.draft, i, i + 1); R.editing = null; }) }, "↓"),
+        h("button", { class: "btn small", "aria-expanded": String(open), onclick: () => changeRules(R => { R.editing = open ? null : i; }) }, open ? "Close" : "Edit"),
+        h("button", { class: "btn small", onclick: () => changeRules(R => { R.draft.splice(i, 1); R.editing = null; }) }, "Delete")),
+      open ? ruleForm(r, i) : null);
+  };
+  $("rules-view").replaceChildren(bar,
+    h("p", { class: "note" }, "Rules relabel windows and tabs, give them a ticket, or ignore them. Each pattern is a regular expression and every pattern you fill in must match. The first matching rule wins, and $1 in a label is the first ( ) group. Changes show against the last 7 days before you save. Saved in ", h("code", {}, R.saved.file), "."),
+    ...fixed,
+    h("h3", {}, "Your rules"),
+    R.draft.length ? h("ol", { class: "rule-list" }, R.draft.map(rule)) : h("p", { class: "empty" }, "No rules yet. Add one, or start from a window below."),
+    h("button", { class: "btn", onclick: () => changeRules(R => { R.draft.push(clean({})); R.editing = R.draft.length - 1; }) }, "Add rule"),
+    h("p", { class: "error", id: "rules-error", role: "alert" }),
+    h("div", { id: "rules-changes" }),
+    h("h3", {}, "Windows in the last 7 days"),
+    h("ol", { class: "wins", id: "rules-windows" }));
+  renderPreview();
+}
+
+// ruleForm edits a draft rule in place; the preview fills in around it, so typing keeps focus.
+function ruleForm(r, i) {
+  const set = (k, v) => { ui.rules.draft[i][k] = v; previewSoon(); renderPreview(); };
+  const field = (k, label, hint) => h("label", { class: "field" }, label,
+    h("input", { type: "text", value: r[k], placeholder: hint, spellcheck: false, disabled: r.ignore && (k === "label" || k === "task"),
+      "data-field": k, oninput: e => set(k, e.target.value) }));
+  return h("div", { class: "rule-form" },
+    h("div", { class: "grid" },
+      field("app_id", "App id", "^org\\.gnome\\.Nautilus$"), field("url", "URL", "^https://wiki\\.corp/(\\w+)/"), field("title", "Title", "Runbook"),
+      field("label", "Label", "Wiki: $1"), field("task", "Ticket", "OPS-12"),
+      h("label", { class: "check" }, h("input", { type: "checkbox", checked: r.ignore, onchange: e => {
+        r.ignore = e.target.checked;
+        for (const k of ["label", "task"]) document.querySelector(`.rule-form [data-field=${k}]`).disabled = r.ignore;
+        set("ignore", r.ignore);
+      } }), "Ignore: credit nothing (private things, personal browsing)")),
+    h("h4", {}, "Windows this rule decides"),
+    h("ol", { class: "wins", id: "rule-matches" }));
+}
+
+function renderPreview() {
+  const R = ui.rules;
+  if (!R || view() !== "rules") return;
+  $("rules-save").disabled = !dirty();
+  $("rules-discard").hidden = !dirty();
+  $("rules-error").textContent = R.error;
+  R.draft.forEach((r, i) => {
+    const d = document.querySelector(`[data-desc="${i}"]`);
+    if (d) d.textContent = describe(r);
+    const s = document.querySelector(`[data-stat="${i}"]`), t = R.preview?.totals?.[i];
+    if (s) s.textContent = t ? (t.windows ? `${t.windows} window${t.windows === 1 ? "" : "s"} · ${dur(t.sec)}` : "matches nothing") : "";
+  });
+  const ws = R.preview?.windows ?? [];
+  const m = $("rule-matches");
+  if (m) {
+    const mine = matchedBy(ws, R.editing);
+    m.replaceChildren(...(mine.length ? mine.slice(0, 50).map(w => windowRow(w)) : [h("li", { class: "empty" }, "Nothing in the last 7 days. Earlier rules may match first.")]));
+  }
+  const changed = ws.filter(w => said(w.before) !== said(w.after));
+  $("rules-changes").replaceChildren(...(changed.length ? [h("h3", {}, `Saving changes ${changed.length} window${changed.length === 1 ? "" : "s"}`),
+    h("ol", { class: "wins" }, changed.slice(0, 50).map(w => windowRow(w)))] : []));
+  $("rules-windows").replaceChildren(...(ws.length ? ws.slice(0, 60).map(w => windowRow(w,
+    h("button", { class: "btn small", onclick: () => newRuleFrom(w, w.after.label) }, "Make a rule")))
+    : [h("li", { class: "empty" }, R.preview ? "No windows recorded in the last 7 days." : "Loading…")]));
+}
+
+// ---- templates: what a ticket's workspace opens, previewed for a sample key ----
+
+async function loadTemplates() {
+  const list = await act(() => api("GET", "/api/templates"));
+  if (!list) return;
+  ui.tpl = { list, sel: null, draft: null, base: null, key: "", preview: null, error: "" };
+  selectTemplate(list.templates[0]?.id ?? null, true);
+}
+
+const draftOf = t => ({ id: t.id, name: t.name, description: t.description ?? "", projects: (t.projects ?? []).join(", "),
+  key_regex: t.key_regex ?? "", lines: t.launch.map(joinArgs), idAuto: !t.id });
+
+// parsed turns the draft's command lines into argv lists, noting the lines that don't parse.
+function parsed(d) {
+  const errors = [], launch = [];
+  d.lines.forEach((l, i) => {
+    try { const a = splitArgs(l); if (a.length) launch.push(a); errors[i] = ""; } catch (e) { errors[i] = e.message; }
+  });
+  return { template: cleanTemplate({ ...d, launch }), errors };
+}
+
+const tplDirty = () => !!ui.tpl?.draft && !sameTemplate(parsed(ui.tpl.draft).template, parsed(ui.tpl.base).template);
+
+// selectTemplate opens a saved template (by id), a new one (""), or nothing (null) in the editor.
+function selectTemplate(id, force = false) {
+  const T = ui.tpl;
+  if (!force && tplDirty() && !confirm("Discard your changes to this template?")) return;
+  const t = id === "" ? { id: "", name: "", launch: T.list.default } : T.list.templates.find(t => t.id === id);
+  T.sel = t ? id : null;
+  T.draft = t ? draftOf(t) : null;
+  T.base = t ? draftOf(t) : null;
+  T.preview = null;
+  renderTemplates();
+  tplPreviewSoon();
+}
+
+let tplTimer;
+function tplPreviewSoon() {
+  clearTimeout(tplTimer);
+  tplTimer = setTimeout(async () => {
+    const T = ui.tpl;
+    if (!T?.draft) return;
+    try {
+      T.preview = await api("POST", "/api/templates/preview", { was: T.sel || "", key: sampleKey(), template: parsed(T.draft).template });
+    } catch (e) { T.preview = { commands: [], error: e.message }; }
+    renderTplPreview();
+  }, 250);
+}
+
+function sampleKey() {
+  const T = ui.tpl;
+  return (T.key || `${parsed(T.draft).template.projects[0] ?? "OPS"}-1`).trim().toUpperCase();
+}
+
+async function saveTemplate() {
+  const T = ui.tpl, { template, errors } = parsed(T.draft);
+  if (errors.some(Boolean)) return toast("Fix the command lines marked in red first", true);
+  const list = await act(() => api("POST", "/api/templates", { was: T.sel || "", template }));
+  if (!list) return;
+  T.list = list;
+  toast(`Saved ${template.id}.toml`);
+  selectTemplate(template.id, true);
+}
+
+async function deleteTemplate() {
+  const T = ui.tpl;
+  if (!confirm(`Delete the template "${T.base.name}"?`)) return;
+  const list = await act(() => api("DELETE", `/api/templates/${encodeURIComponent(T.sel)}`));
+  if (!list) return;
+  T.list = list;
+  toast("Deleted");
+  selectTemplate(list.templates[0]?.id ?? null, true);
+}
+
+async function openWithTemplate() {
+  const key = sampleKey();
+  if (await act(() => api("POST", `/api/templates/${encodeURIComponent(ui.tpl.sel)}/open`, { key }))) return;
+  toast(`Opening ${key} with ${ui.tpl.sel}…`);
+}
+
+function renderTemplates() {
+  const T = ui.tpl;
+  if (!T) return;
+  const item = t => h("li", {}, h("button", { class: "tpl-item" + (T.sel === t.id ? " sel" : ""), "aria-current": T.sel === t.id ? "true" : null,
+    onclick: () => selectTemplate(t.id) }, h("b", {}, t.name), h("span", { class: "sub" }, matchText(t))));
+  const aside = h("aside", { class: "tpl-list" },
+    h("ol", {}, T.list.templates.map(item),
+      T.sel === "" ? h("li", {}, h("button", { class: "tpl-item sel", "aria-current": "true" }, h("b", {}, "New template"))) : null),
+    h("button", { class: "btn", onclick: () => selectTemplate("") }, "New template"),
+    h("div", { class: "tpl-default" }, h("h4", {}, "Otherwise: jira.launch"),
+      h("p", { class: "note" }, "Tickets no template claims open this list from config.toml."),
+      h("ol", { class: "cmds" }, T.list.default.map(a => h("li", {}, h("code", {}, joinArgs(a)))))));
+  $("templates-view").replaceChildren(
+    h("div", { class: "daybar" }, h("h2", { class: "week-title" }, "Templates")),
+    h("p", { class: "note" }, "A template is what opening a ticket's workspace runs, one command per window, left to right. A ticket uses the template whose key pattern matches it, else one listing its project, else jira.launch. Saved in ", h("code", {}, T.list.dir), "."),
+    ...(T.list.error ? [h("p", { class: "error" }, "Some files could not be read: " + T.list.error)] : []),
+    h("div", { class: "tpl" }, aside, T.draft ? tplForm() : h("p", { class: "empty" }, "No templates yet. Make one with New template; it starts from jira.launch.")));
+  renderTplPreview();
+}
+
+// tplForm edits the draft in place; only the preview redraws while typing, so focus stays put.
+function tplForm() {
+  const T = ui.tpl, d = T.draft;
+  const typed = () => { tplPreviewSoon(); renderTplPreview(); };
+  const field = (k, label, hint, extra = {}) => h("label", { class: "field" }, label,
+    h("input", { type: "text", value: d[k], placeholder: hint, spellcheck: false, "data-tpl": k, ...extra,
+      oninput: e => {
+        d[k] = e.target.value;
+        if (k === "id") d.idAuto = false;
+        if (k === "name" && d.idAuto) { d.id = slug(d.name); document.querySelector("[data-tpl=id]").value = d.id; }
+        typed();
+      } }));
+  const lines = () => { renderTemplates(); tplPreviewSoon(); };
+  const row = (l, i) => h("li", { class: "cmd" },
+    h("input", { type: "text", value: l, spellcheck: false, "aria-label": `Command ${i + 1}`, "data-line": String(i),
+      oninput: e => { d.lines[i] = e.target.value; typed(); } }),
+    h("span", { class: "tools" },
+      h("button", { class: "btn small", title: "Move left", "aria-label": "Move left", disabled: i === 0, onclick: () => { d.lines = moveRule(d.lines, i, i - 1); lines(); } }, "↑"),
+      h("button", { class: "btn small", title: "Move right", "aria-label": "Move right", disabled: i === d.lines.length - 1, onclick: () => { d.lines = moveRule(d.lines, i, i + 1); lines(); } }, "↓"),
+      h("button", { class: "btn small", onclick: () => { d.lines.splice(i, 1); lines(); } }, "Remove")),
+    h("span", { class: "error", "data-line-error": String(i) }));
+  return h("div", { class: "tpl-edit" },
+    h("div", { class: "grid" },
+      field("name", "Name", "DB maintenance"), field("id", "File name", "db-maintenance"),
+      field("description", "Description", "Runbook, SSH to the host, notes"),
+      field("projects", "Projects", "OPS, INFRA"), field("key_regex", "Key pattern", "^OPS-(1|2)\\d+$")),
+    h("h4", {}, "Windows, left to right"),
+    h("p", { class: "note" }, "One command per window, written as in a shell (quotes work; nothing is expanded). Placeholders: ",
+      h("code", {}, "{key}"), " ", h("code", {}, "{url}"), " ", h("code", {}, "{dir}"), " ", h("code", {}, "{ai_user}"),
+      ". A command using {ai_user} is skipped when jira.ai_user is unset."),
+    h("ol", { class: "cmds lines" }, d.lines.map(row)),
+    h("button", { class: "btn", onclick: () => { d.lines.push(""); lines(); document.querySelector(`[data-line="${d.lines.length - 1}"]`)?.focus(); } }, "Add window"),
+    h("p", { class: "error", id: "tpl-error", role: "alert" }),
+    h("div", { class: "tpl-actions" },
+      h("button", { class: "btn primary", id: "tpl-save", onclick: saveTemplate }, "Save"), " ",
+      h("button", { class: "btn", id: "tpl-discard", onclick: () => selectTemplate(T.sel, true) }, "Discard changes"), " ",
+      T.sel ? h("button", { class: "btn", onclick: deleteTemplate }, "Delete") : null),
+    h("h3", {}, "Preview"),
+    h("label", { class: "field key" }, "For ticket",
+      h("input", { type: "text", value: T.key, placeholder: sampleKey(), spellcheck: false, id: "tpl-key",
+        oninput: e => { T.key = e.target.value; tplPreviewSoon(); } })),
+    h("div", { id: "tpl-preview" }));
+}
+
+function renderTplPreview() {
+  const T = ui.tpl;
+  if (!T?.draft || view() !== "templates") return;
+  const { template, errors } = parsed(T.draft), dirty = tplDirty();
+  $("tpl-save").disabled = !dirty && T.sel !== "";
+  $("tpl-discard").hidden = !dirty;
+  errors.forEach((e, i) => { const el = document.querySelector(`[data-line-error="${i}"]`); if (el) el.textContent = e; });
+  const P = T.preview;
+  $("tpl-error").textContent = P?.error ?? "";
+  const key = sampleKey(), id = template.id;
+  const picks = !P ? "" : P.picks === id ? `${key} opens with this template${dirty || T.sel === "" ? " once saved" : ""}.`
+    : P.picks ? `${key} opens with "${T.list.templates.find(t => t.id === P.picks)?.name ?? P.picks}" instead; it matches more specifically or sorts first.`
+    : `No template claims ${key}, so it opens jira.launch.`;
+  const col = (argv, i) => {
+    const w = windowOf(argv);
+    return h("li", { class: "tcol " + w.kind }, h("span", { class: "kind" }, `${i + 1} · ${w.kind}`), h("span", { class: "what" }, w.what),
+      h("code", { title: argv.join(" ") }, joinArgs(argv)));
+  };
+  const canOpen = T.list.open && T.sel && !dirty;
+  $("tpl-preview").replaceChildren(
+    h("p", { class: "picks" }, picks),
+    P ? h("ol", { class: "columns" }, P.commands.length ? P.commands.map(col) : h("li", { class: "empty" }, "Nothing would open.")) : h("p", { class: "empty" }, "Loading…"),
+    T.list.open ? h("button", { class: "btn", disabled: !canOpen, title: canOpen ? "" : "Save first",
+      onclick: openWithTemplate }, `Open ${key} with this template`) : null);
+}
+
 // ---- routing ----
 
-// Views are #board, #review, #day[/YYYY-MM-DD] and #week[/YYYY-MM-DD].
+// Views are #board, #review, #rules, #templates, #day[/YYYY-MM-DD] and #week[/YYYY-MM-DD].
+// #rules?QUERY (from a check-in) drafts a rule for the window it names.
 function route() {
-  const [name, date] = location.hash.slice(1).split("/");
-  return { view: ["day", "review", "week"].includes(name) ? name : "board", date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null };
+  const [path, query = ""] = location.hash.slice(1).split("?");
+  const [name, date] = path.split("/");
+  return { view: ["day", "review", "week", "rules", "templates"].includes(name) ? name : "board", date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null, query };
 }
 function view() { return route().view; }
 
 function show() {
-  const { view: v, date } = route();
-  for (const name of ["board", "day", "review", "week"]) $(name + "-view").hidden = v !== name;
+  const { view: v, date, query } = route();
+  if (v === "rules" && query) return draftFromLink(query);
+  for (const name of ["board", "day", "review", "week", "rules", "templates"]) $(name + "-view").hidden = v !== name;
   for (const a of document.querySelectorAll("nav a")) {
     if (a.dataset.view === v) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
   if (v === "day") loadDay(date ?? ui.day?.day ?? todayStr());
+  else if (v === "rules") { if (ui.rules) { renderRules(); previewSoon(); } else loadRules(); }
+  else if (v === "templates") { if (ui.tpl) { renderTemplates(); tplPreviewSoon(); } else loadTemplates(); }
   else { if (v === "week") loadWeek(date ?? ui.week?.from ?? todayStr()); renderBoard(); loadBoard(); }
 }
 
 window.addEventListener("hashchange", show);
+window.addEventListener("beforeunload", e => { if (dirty() || tplDirty()) e.preventDefault(); });
 window.addEventListener("focus", () => { if (view() !== "day") loadBoard(); });
 setInterval(renderNow, 15000);
 setInterval(() => { if (view() !== "day") loadBoard(); }, 60000);

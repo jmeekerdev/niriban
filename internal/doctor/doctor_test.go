@@ -3,6 +3,7 @@ package doctor
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -66,5 +67,23 @@ func TestDoctorChecksJiraTokenOnlyWhenConfigured(t *testing.T) {
 	checkJira(Env{Config: cfg}, add)
 	if len(got) != 1 || got[0].Level != Fail {
 		t.Fatalf("missing token: %+v", got)
+	}
+}
+
+func TestDoctorWarnsAboutUnreadableTemplates(t *testing.T) {
+	var got []Result
+	add := func(l Level, name, format string, args ...any) {
+		got = append(got, Result{l, name, fmt.Sprintf(format, args...)})
+	}
+	paths := config.Paths{ConfigDir: t.TempDir()}
+	checkTemplates(Env{Paths: paths}, add)
+	if len(got) != 0 {
+		t.Fatalf("no templates: %+v", got)
+	}
+	config.SaveTemplate(paths.TemplatesDir(), config.Template{ID: "ok", Name: "OK", Launch: [][]string{{"foot"}}})
+	os.WriteFile(filepath.Join(paths.TemplatesDir(), "bad.toml"), []byte("launch = 1\n"), 0o600)
+	checkTemplates(Env{Paths: paths}, add)
+	if len(got) != 1 || got[0].Level != Warn || !strings.Contains(got[0].Detail, "bad.toml") {
+		t.Fatalf("bad template: %+v", got)
 	}
 }

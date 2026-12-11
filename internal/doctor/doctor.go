@@ -62,6 +62,7 @@ func Run(ctx context.Context, env Env) []Result {
 	checkShared(env, add)
 	checkStore(ctx, env, add)
 	checkJira(env, add)
+	checkTemplates(env, add)
 	return out
 }
 
@@ -124,6 +125,14 @@ func checkJira(env Env, add adder) {
 		return
 	}
 	add(OK, "jira", "%s as %s", j.URL, j.Email)
+}
+
+// checkTemplates names template files `jira open` would skip; good templates need no line.
+func checkTemplates(env Env, add adder) {
+	ts, err := config.LoadTemplates(env.Paths.TemplatesDir())
+	if err != nil {
+		add(Warn, "templates", "%d read; %v", len(ts), err)
+	}
 }
 
 func checkPipewire(env Env, add adder) {

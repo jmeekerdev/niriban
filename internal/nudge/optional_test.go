@@ -2,6 +2,7 @@ package nudge
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -127,6 +128,33 @@ func TestUntaskedCheckInOffersTickets(t *testing.T) {
 	in = mail(at(11, 0), PlanTask{ID: 1, Key: "OPS-1"})
 	in.Answered = answered("untasked:1", at(9, 30), "ignore")
 	none(t, opt, in, "not task work today")
+}
+
+func TestUntaskedCheckInOffersARuleForItsMainWindow(t *testing.T) {
+	in := mail(at(9, 25), PlanTask{ID: 1, Key: "OPS-1"})
+	if hasChoice(only(t, opt, in), "rule") {
+		t.Error("a rule offered without a window to make it from")
+	}
+	wiki := attrib.Subject{AppID: "firefox", URL: "https://wiki.corp/ops/a b", Title: "Runbook"}
+	in.Segments = append(in.Segments[:1],
+		seen(seg(at(9, 0), at(9, 4), "Web: wiki.corp", ""), wiki),
+		seen(seg(at(9, 4), at(9, 15), "App: Mail", ""), attrib.Subject{AppID: "thunderbird", Title: "Inbox"}),
+		seen(seg(at(9, 15), at(9, 25), "Web: wiki.corp", ""), wiki))
+	p := only(t, opt, in)
+	want := Choice{ID: "rule", Label: "Make a rule", Open: "rules?app_id=firefox&label=Web%3A+wiki.corp&url=https%3A%2F%2Fwiki.corp%2Fops%2Fa+b",
+		Tip: "Opens the rule editor with a rule for Web: wiki.corp; once saved it applies to this stretch too"}
+	if i := slices.IndexFunc(p.Choices, func(c Choice) bool { return c.ID == "rule" }); i < 0 || p.Choices[i] != want {
+		t.Fatalf("choices %+v", p.Choices)
+	}
+	if p.Choices[len(p.Choices)-1].ID != "today" {
+		t.Errorf("put-off choices should stay last: %+v", p.Choices)
+	}
+}
+
+func seen(s attrib.Segment, w attrib.Subject) attrib.Segment { s.Seen = w; return s }
+
+func hasChoice(p Prompt, id string) bool {
+	return slices.ContainsFunc(p.Choices, func(c Choice) bool { return c.ID == id })
 }
 
 func TestMiddayDrift(t *testing.T) {

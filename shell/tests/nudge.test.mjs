@@ -39,10 +39,11 @@ test("check-ins name the task or the stretch", () => {
   assert.equal(long.title, "Still on OPS-1?");
   assert.equal(long.body, "2h 05m since 09:00.");
   const un = promptView({ kind: "untasked", from: "2026-12-10T09:00:00Z", sec: 1500,
-    choices: [{ id: "task:OPS-1", label: "OPS-1" }, { id: "fix", label: "Something else", open: "day" }, ...putOff] }, hm);
+    choices: [{ id: "task:OPS-1", label: "OPS-1" }, { id: "fix", label: "Something else", open: "day" },
+      { id: "rule", label: "Make a rule", open: "rules?app_id=firefox" }, ...putOff] }, hm);
   assert.equal(un.title, "25m on no task");
   assert.equal(un.body, "Since 09:00. Was it one of these?");
-  assert.deepEqual(un.choices.map(c => c.icon), ["target", "sliders", "clock", "moon"]);
+  assert.deepEqual(un.choices.map(c => c.icon), ["target", "sliders", "sparkle", "clock", "moon"]);
 });
 
 test("plan prompts count what is planned, put off or untouched", () => {

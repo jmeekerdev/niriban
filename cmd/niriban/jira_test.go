@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,7 +42,11 @@ func jiraEnv() (*jiraDeps, *fakeJira, *bytes.Buffer, *[]string) {
 				case "Workspaces":
 					return json.Unmarshal([]byte(`{"Workspaces":[{"id":7,"idx":1,"name":null,"output":"o","is_focused":true,"active_window_id":null}]}`), out)
 				case "Windows":
-					return json.Unmarshal([]byte(`{"Windows":[`+strings.Repeat(`{"workspace_id":7},`, spawned)+`{"workspace_id":1}]}`), out)
+					var ws strings.Builder
+					for i := range spawned {
+						fmt.Fprintf(&ws, `{"id":%d,"workspace_id":7},`, i+100)
+					}
+					return json.Unmarshal([]byte(`{"Windows":[`+ws.String()+`{"id":1,"workspace_id":1}]}`), out)
 				}
 				b, _ := json.Marshal(req)
 				*calls = append(*calls, string(b))
@@ -188,5 +193,45 @@ func TestJiraOpenRelaunchesOnlyClosedWindows(t *testing.T) {
 	}
 	if want := []string{"brave", "foot", "foot"}; !slices.Equal(wm.spawned, want) {
 		t.Fatalf("spawned %q, want %q", wm.spawned, want)
+	}
+}
+
+func spawns(calls []string) []string {
+	var out []string
+	for _, c := range calls {
+		if strings.Contains(c, "Spawn") {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func TestJiraOpenUsesTheMatchingTemplate(t *testing.T) {
+	d, _, _, calls := jiraEnv()
+	d.cfg.WorkspaceRoot, d.templates = t.TempDir(), t.TempDir()
+	config.SaveTemplate(d.templates, config.Template{ID: "ops", Name: "Ops", Projects: []string{"OPS"}, Launch: [][]string{{"foot", "ssh", "{key}"}}})
+	config.SaveTemplate(d.templates, config.Template{ID: "plain", Name: "Plain", Launch: [][]string{{"alacritty"}}})
+	if err := jiraRun(d, []string{"open", "OPS-12"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := spawns(*calls); len(got) != 1 || !strings.Contains(got[0], `["foot","ssh","OPS-12"]`) {
+		t.Fatalf("matched template: %q", got)
+	}
+	*calls = nil
+	if err := jiraRun(d, []string{"open", "-template", "plain", "WEB-3"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := spawns(*calls); len(got) != 1 || !strings.Contains(got[0], `["alacritty"]`) {
+		t.Fatalf("chosen template: %q", got)
+	}
+	*calls = nil
+	if err := jiraRun(d, []string{"open", "INFRA-3"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := spawns(*calls); len(got) != 2 {
+		t.Fatalf("no match should use jira.launch: %q", got)
+	}
+	if err := jiraRun(d, []string{"open", "-template", "nope", "INFRA-4"}); err == nil {
+		t.Fatal("unknown template accepted")
 	}
 }

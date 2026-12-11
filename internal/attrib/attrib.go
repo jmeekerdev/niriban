@@ -37,6 +37,7 @@ type Context struct {
 	Ignore      bool
 	Manual      bool // credited by the user, not observed
 	Confidence  Confidence
+	Seen        Subject // the focused window the label came from, if any
 }
 
 // Segment is a span of time credited to one context.
@@ -62,7 +63,7 @@ type Options struct {
 
 	meetingURLs               []*regexp.Regexp
 	browserApps, terminalApps []string
-	rules                     rules
+	rules                     *ruleSet
 	jira                      jira
 	names                     *memo[int]
 }
@@ -80,7 +81,7 @@ func NewOptions(cfg config.Config) (*Options, error) {
 		o.meetingURLs = append(o.meetingURLs, re)
 	}
 	var err error
-	o.rules, err = compileRules(cfg.Rules)
+	o.rules, err = newRuleSet(cfg.Rules, cfg.UserRules)
 	return o, err
 }
 
@@ -109,11 +110,8 @@ type step struct {
 	ctx Context
 }
 
-// Build replays events (oldest first, starting before from so state is known) and returns
-// the merged segments within [from, to). Precedence per moment: dead time or sleep credit
-// nothing; then a meeting; then idle or locked credit nothing; then the focused window's context.
-// Manual timers and entries outrank all of these.
-func Build(evs []event.Event, from, to time.Time, opt *Options) []Segment {
+// replay evaluates every moment in [from, to), unmerged, including time that rules ignore.
+func replay(evs []event.Event, from, to time.Time, opt *Options) []Segment {
 	if len(evs) == 0 {
 		return nil
 	}
@@ -187,11 +185,19 @@ func Build(evs []event.Event, from, to time.Time, opt *Options) []Segment {
 	shut(&idleAt, end, &soft)
 	shut(&lockAt, end, &soft)
 	shut(&slAt, end, &hard)
-	return combine(steps, union(hard, 0), union(soft, 0), mt.finish(end, opt), mn.finish(end), from, to)
+	return pieces(steps, union(hard, 0), union(soft, 0), mt.finish(end, opt), mn.finish(end), from, to)
 }
 
-// combine evaluates each elementary interval between boundaries and merges equal neighbours.
-func combine(steps []step, hard, soft spanSet, meets []meeting, manual []override, from, to time.Time) []Segment {
+// Build replays events (oldest first, starting before from so state is known) and returns
+// the merged segments within [from, to). Precedence per moment: dead time or sleep credit
+// nothing; then a meeting; then idle or locked credit nothing; then the focused window's context.
+// Manual timers and entries outrank all of these.
+func Build(evs []event.Event, from, to time.Time, opt *Options) []Segment {
+	return merge(replay(evs, from, to, opt))
+}
+
+// pieces evaluates each elementary interval between boundaries; uncredited ones are left out.
+func pieces(steps []step, hard, soft spanSet, meets []meeting, manual []override, from, to time.Time) []Segment {
 	bounds := []time.Time{from, to}
 	for _, s := range steps {
 		bounds = append(bounds, s.at)
@@ -217,17 +223,28 @@ func combine(steps []step, hard, soft spanSet, meets []meeting, manual []overrid
 		if !ok {
 			c = classify(bounds[i], steps, hard, soft, meets)
 		}
-		if c.Label == "" || c.Ignore {
+		if c.Label != "" || c.Ignore {
+			out = append(out, Segment{Start: bounds[i], End: bounds[i+1], Context: c})
+		}
+	}
+	return out
+}
+
+// merge drops ignored time and joins touching pieces with the same context.
+func merge(ps []Segment) []Segment {
+	var out []Segment
+	for _, p := range ps {
+		if p.Ignore {
 			continue
 		}
-		if n := len(out); n > 0 && out[n-1].End.Equal(bounds[i]) && sameContext(out[n-1].Context, c) {
-			if prev := &out[n-1]; bounds[i+1].Sub(bounds[i]) > prev.Duration() {
-				prev.Confidence = c.Confidence // the longer piece decides
+		if n := len(out); n > 0 && out[n-1].End.Equal(p.Start) && sameContext(out[n-1].Context, p.Context) {
+			if prev := &out[n-1]; p.Duration() > prev.Duration() {
+				prev.Confidence, prev.Seen = p.Confidence, p.Seen // the longer piece decides
 			}
-			out[n-1].End = bounds[i+1]
+			out[n-1].End = p.End
 			continue
 		}
-		out = append(out, Segment{Start: bounds[i], End: bounds[i+1], Context: c})
+		out = append(out, p)
 	}
 	return out
 }

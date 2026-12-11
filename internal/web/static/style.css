@@ -48,6 +48,7 @@ main { flex: 1; min-height: 0; overflow: auto; }
   padding: 4px 10px; cursor: pointer; white-space: nowrap;
 }
 .btn:hover { background: var(--surface-hi); }
+.btn:disabled { opacity: .45; cursor: default; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .btn.small { padding: 2px 8px; font-size: 12px; }
 .btn:focus-visible, input:focus-visible, .card:focus-visible { outline: 2px solid var(--accent2); outline-offset: 1px; }
@@ -163,3 +164,77 @@ a.btn.primary { color: var(--on-accent); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
 .week h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--subtext); margin: 18px 0 8px; }
 .week .note { color: var(--subtext); font-size: 13px; }
+
+/* rules */
+.rules h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--subtext); margin: 18px 0 8px; }
+.rules h4 { font-size: 12px; color: var(--subtext); margin: 10px 0 6px; font-weight: 600; }
+.rules .note { color: var(--subtext); font-size: 13px; max-width: 80ch; }
+.rules code { font: 12.5px/1.4 ui-monospace, "JetBrains Mono", monospace; overflow-wrap: anywhere; }
+.rules .error:empty { display: none; }
+.rules .error { color: var(--bad); }
+.rule-list { list-style: none; margin: 0 0 10px; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--base); }
+.rule { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--border); }
+.rule:first-child { border-top: 0; }
+.rule.open { background: var(--surface); }
+.rule .stat { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.rule .tools, .row .tools { display: flex; gap: 4px; }
+.rule-list.fixed .rule { grid-template-columns: 1fr auto; opacity: .8; }
+.rule-form { grid-column: 1 / -1; padding: 6px 0 4px; }
+.rule-form .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 12px; }
+.rule-form .field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--subtext); }
+.rule-form .field input { background: var(--base); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px;
+  font: 12.5px ui-monospace, "JetBrains Mono", monospace; color: var(--text); }
+.rule-form .field input:disabled { opacity: .45; }
+.rule-form .check { grid-column: 3; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--subtext); align-self: end; padding-bottom: 6px; }
+.wins { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--base); }
+.win { display: grid; grid-template-columns: 64px minmax(0, 1fr) minmax(0, 260px) auto; gap: 12px; align-items: center; padding: 6px 12px; border-top: 1px solid var(--border); font-size: 13px; }
+.win:first-child { border-top: 0; }
+.win .len { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.win .what { display: flex; flex-direction: column; min-width: 0; }
+.win .where { font: 12px ui-monospace, "JetBrains Mono", monospace; color: var(--subtext); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.win .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.win .now-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.win .now-label s { color: var(--muted); }
+.wins .empty { padding: 12px; }
+
+/* templates */
+.templates { max-width: 1200px; }
+.templates h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--subtext); margin: 18px 0 8px; }
+.templates h4 { font-size: 12px; color: var(--subtext); margin: 14px 0 6px; font-weight: 600; }
+.templates .note { color: var(--subtext); font-size: 13px; max-width: 80ch; }
+.templates code { font: 12.5px/1.4 ui-monospace, "JetBrains Mono", monospace; overflow-wrap: anywhere; }
+.templates .error:empty { display: none; }
+.templates .error { color: var(--bad); font-size: 12px; }
+.tpl { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 18px; align-items: start; }
+.tpl-list ol { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.tpl-item { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 7px 10px; cursor: pointer;
+  background: var(--base); border: 1px solid var(--border); border-radius: 8px; color: var(--text); font: inherit; }
+.tpl-item:hover { background: var(--surface); }
+.tpl-item.sel { border-color: var(--accent); background: var(--surface); }
+.tpl-item .sub { font-size: 12px; color: var(--muted); }
+.tpl-default { margin-top: 14px; }
+.tpl-default .note { font-size: 12px; }
+.cmds { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.tpl-default .cmds code { font-size: 11.5px; color: var(--subtext); }
+.tpl-edit .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 12px; }
+.tpl-edit .field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--subtext); }
+.tpl-edit input[type=text] { background: var(--base); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px;
+  font: 12.5px ui-monospace, "JetBrains Mono", monospace; color: var(--text); }
+.tpl-edit .field.key { max-width: 220px; }
+.cmds.lines { margin-bottom: 8px; }
+.tpl > .empty { text-align: left; padding: 8px 0; }
+.cmd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; }
+.cmd .error { grid-column: 1 / -1; }
+.cmd .tools { display: flex; gap: 4px; }
+.tpl-actions { margin-top: 12px; }
+.picks { color: var(--subtext); font-size: 13px; }
+.columns { list-style: none; margin: 0 0 10px; padding: 0 0 6px; display: flex; gap: 8px; overflow-x: auto; }
+.tcol { flex: 0 0 220px; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; min-height: 110px;
+  background: var(--base); border: 1px solid var(--border); border-top: 3px solid var(--muted); border-radius: 8px; }
+.tcol.browser { border-top-color: var(--accent2); }
+.tcol.terminal { border-top-color: var(--accent); }
+.tcol .kind { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.tcol .what { font-weight: 550; overflow-wrap: anywhere; }
+.tcol code { font-size: 11px; color: var(--muted); }
+.columns .empty { flex: 1; }
+@media (max-width: 800px) { .tpl { grid-template-columns: 1fr; } .tpl-edit .grid { grid-template-columns: 1fr; } }

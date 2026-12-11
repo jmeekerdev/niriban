@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jmeekerdev/niriban/internal/attrib"
+	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/event"
 	"github.com/jmeekerdev/niriban/internal/jira"
 	"github.com/jmeekerdev/niriban/internal/live"
@@ -34,14 +35,20 @@ type Server struct {
 	Hub           *live.Hub
 	Opt           *attrib.Options
 	MinReport     time.Duration
-	Jira          Jira                   // nil when Jira isn't configured
-	FinishTickets bool                   // marking a ticket Done also moves it to Done in Jira
-	Open          func(key string)       // opens a ticket's workspace, in the background
-	Emit          func(event.Wire) error // records a manual event as if sent on the user socket
+	Jira          Jira                       // nil when Jira isn't configured
+	FinishTickets bool                       // marking a ticket Done also moves it to Done in Jira
+	Open          func(key, template string) // opens a ticket's workspace, in the background; "" picks the template
+	Emit          func(event.Wire) error     // records a manual event as if sent on the user socket
 	Token         string
 	Addr          string // host:port the UI is served on
 	Now           func() time.Time
 	Log           *slog.Logger
+	RulesFile     string        // the editable rules, see config.RulesFileFor
+	FixedRules    []config.Rule // config.toml's, shown but not editable
+	UserRules     []config.Rule // what RulesFile holds; guarded by mu once serving
+	OnRules       func()        // called after the rules change, e.g. to republish the state
+	TemplatesDir  string        // workspace templates, see config.Template
+	JiraConfig    config.Jira   // fills templates' placeholders; its launch is the default template
 
 	mu      sync.Mutex
 	issues  []jira.Issue
@@ -72,6 +79,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/timer/stop", s.stopTimer)
 	mux.HandleFunc("POST /api/prompts", s.answerPrompt)
 	mux.HandleFunc("GET /api/state", s.streamState)
+	mux.HandleFunc("GET /api/rules", s.getRules)
+	mux.HandleFunc("PUT /api/rules", s.saveRules)
+	mux.HandleFunc("POST /api/rules/preview", s.previewRules)
+	mux.HandleFunc("GET /api/templates", s.getTemplates)
+	mux.HandleFunc("POST /api/templates", s.saveTemplate)
+	mux.HandleFunc("POST /api/templates/preview", s.previewTemplate)
+	mux.HandleFunc("DELETE /api/templates/{id}", s.deleteTemplate)
+	mux.HandleFunc("POST /api/templates/{id}/open", s.openTemplate)
 	return s.guard(mux)
 }
 

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -21,7 +22,8 @@ const jiraUsage = `usage:
   niriban jira mine [-json]                             your open tickets
   niriban jira search [-json] TEXT|KEY                  open tickets not assigned to you, or one by key
   niriban jira create [-project P] [-type T] [-json] SUMMARY...   a new ticket assigned to you
-  niriban jira open KEY                                 a workspace named KEY running jira.launch in <workspace_root>/KEY
+  niriban jira open [-template ID] KEY                  a workspace named KEY in <workspace_root>/KEY, running the
+                                                        template that matches KEY (templates/*.toml), else jira.launch
   niriban jira close KEY                                drop the workspace's name`
 
 type jiraAPI interface {
@@ -32,11 +34,12 @@ type jiraAPI interface {
 }
 
 type jiraDeps struct {
-	cfg   config.Jira
-	api   func() (jiraAPI, error)
-	niri  func() (niriws.Requester, error)
-	out   io.Writer
-	state string // where each ticket's launched windows are recorded; "" keeps no record
+	cfg       config.Jira
+	api       func() (jiraAPI, error)
+	niri      func() (niriws.Requester, error)
+	out       io.Writer
+	state     string // where each ticket's launched windows are recorded; "" keeps no record
+	templates string // the workspace templates directory
 }
 
 func runJira(args []string) error {
@@ -53,7 +56,7 @@ func runJira(args []string) error {
 		return jira.New(j.URL, j.Email, tok), nil
 	}
 	state := filepath.Join(config.DefaultPaths().RuntimeDir, "workspaces") // window ids die with the session, as does this
-	return jiraRun(&jiraDeps{cfg: j, api: api, niri: niriws.Socket, out: os.Stdout, state: state}, args)
+	return jiraRun(&jiraDeps{cfg: j, api: api, niri: niriws.Socket, out: os.Stdout, state: state, templates: config.DefaultPaths().TemplatesDir()}, args)
 }
 
 func jiraRun(d *jiraDeps, args []string) error {
@@ -65,6 +68,7 @@ func jiraRun(d *jiraDeps, args []string) error {
 	asJSON := fs.Bool("json", false, "print JSON")
 	project := fs.String("project", d.cfg.DefaultProject, "project key (create)")
 	typ := fs.String("type", d.cfg.IssueType, "issue type (create)")
+	tpl := fs.String("template", "", "workspace template ID (open)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return fmt.Errorf("%w\n%s", err, jiraUsage)
 	}
@@ -93,6 +97,10 @@ func jiraRun(d *jiraDeps, args []string) error {
 		if args[0] == "close" {
 			return niriws.Close(req, key)
 		}
+		launch, err := d.launchFor(key, *tpl)
+		if err != nil {
+			return err
+		}
 		api, err := d.api()
 		if err != nil {
 			return err
@@ -101,13 +109,32 @@ func jiraRun(d *jiraDeps, args []string) error {
 			return err
 		}
 		had := d.loadLaunched(key)
-		got, err := niriws.Open(req, key, d.cfg.Commands(key, api.Browse(key)), had)
+		got, err := niriws.Open(req, key, d.cfg.Fill(launch, key, api.Browse(key)), had)
 		if err := d.saveLaunched(key, got); err != nil {
 			fmt.Fprintln(os.Stderr, "niriban: could not record the ticket's windows:", err)
 		}
 		return err
 	}
 	return fmt.Errorf("unknown jira command %q\n%s", args[0], jiraUsage)
+}
+
+// launchFor is the named template's launch list, else the best match for key, else jira.launch.
+func (d *jiraDeps) launchFor(key, id string) ([][]string, error) {
+	ts, err := config.LoadTemplates(d.templates)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "niriban:", err)
+	}
+	if id != "" {
+		i := slices.IndexFunc(ts, func(t config.Template) bool { return t.ID == id })
+		if i < 0 {
+			return nil, fmt.Errorf("jira open: no template %q in %s", id, d.templates)
+		}
+		return ts[i].Launch, nil
+	}
+	if t := config.PickTemplate(ts, key); t != nil {
+		return t.Launch, nil
+	}
+	return d.cfg.Launch, nil
 }
 
 // loadLaunched reads the windows a ticket's launch commands opened; a missing or bad record is empty.

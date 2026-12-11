@@ -7,8 +7,8 @@ collector, native Wayland input-idle detection, browser extension, shell hooks
 (bash/zsh/fish), Claude Code hooks, shared socket for the agent user, `doctor`.
 Phase 2 (attribution): `niriban today`, `niriban timeline`, and a live
 state stream for status bars (`niriban state`). Jira tickets, ticket workspaces and
-worklogs; a Quickshell shell (`shell/`); and a local web UI with a planning board
-and a day editor (`niriban web`).
+worklogs; a Quickshell shell (`shell/`); and a local web UI with a planning board,
+a day editor, a week report, a rule editor and a workspace template editor (`niriban web`).
 
 ## Build and test
 

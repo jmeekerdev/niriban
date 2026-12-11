@@ -34,6 +34,7 @@ type Config struct {
 	TerminalApps      []string `toml:"terminal_app_ids"`
 	JiraProjects      []string `toml:"jira_projects"`
 	Rules             []Rule   `toml:"rules"`
+	UserRules         []Rule   `toml:"-"` // from rules.toml beside config.toml, which the web UI edits
 	Jira              Jira     `toml:"jira"`
 	Nudges            Nudges   `toml:"nudges"`
 }
@@ -88,11 +89,14 @@ type Jira struct {
 // TicketDir is the ticket's folder under workspace_root; a leading ~/ means the home directory.
 func (j Jira) TicketDir(key string) string { return filepath.Join(home(j.WorkspaceRoot), key) }
 
-// Commands fills the launch placeholders for one ticket.
-func (j Jira) Commands(key, url string) [][]string {
+// Commands fills jira.launch's placeholders for one ticket.
+func (j Jira) Commands(key, url string) [][]string { return j.Fill(j.Launch, key, url) }
+
+// Fill fills a launch list's placeholders for one ticket, skipping {ai_user} commands when it is unset.
+func (j Jira) Fill(launch [][]string, key, url string) [][]string {
 	r := strings.NewReplacer("{key}", key, "{url}", url, "{dir}", j.TicketDir(key), "{ai_user}", j.AIUser)
 	var out [][]string
-	for _, argv := range j.Launch {
+	for _, argv := range launch {
 		if j.AIUser == "" && slices.ContainsFunc(argv, func(a string) bool { return strings.Contains(a, "{ai_user}") }) {
 			continue
 		}
@@ -153,12 +157,12 @@ func (j Jira) validate() error {
 
 // Rule relabels or ignores matching windows/tabs; patterns are regexes and all given ones must match.
 type Rule struct {
-	AppID  string `toml:"app_id,omitempty"`
-	URL    string `toml:"url,omitempty"`
-	Title  string `toml:"title,omitempty"`
-	Label  string `toml:"label,omitempty"`
-	Task   string `toml:"task,omitempty"`
-	Ignore bool   `toml:"ignore,omitempty"`
+	AppID  string `toml:"app_id,omitempty" json:"app_id"`
+	URL    string `toml:"url,omitempty" json:"url"`
+	Title  string `toml:"title,omitempty" json:"title"`
+	Label  string `toml:"label,omitempty" json:"label"`
+	Task   string `toml:"task,omitempty" json:"task"`
+	Ignore bool   `toml:"ignore,omitempty" json:"ignore"`
 }
 
 // IdleSources are the valid idle_source values (see package idle).
@@ -240,13 +244,17 @@ func Load(path string) (Config, error) {
 	cfg := Default()
 	md, err := toml.DecodeFile(path, &cfg)
 	if errors.Is(err, fs.ErrNotExist) {
-		return cfg, nil
+		cfg.UserRules, err = LoadRules(RulesFileFor(path))
+		return cfg, err
 	}
 	if err != nil {
 		return cfg, fmt.Errorf("config %s: %w", path, err)
 	}
 	if undec := md.Undecoded(); len(undec) > 0 {
 		return cfg, fmt.Errorf("config %s: unknown keys %v", path, undec)
+	}
+	if cfg.UserRules, err = LoadRules(RulesFileFor(path)); err != nil {
+		return cfg, err
 	}
 	return cfg, cfg.Validate()
 }

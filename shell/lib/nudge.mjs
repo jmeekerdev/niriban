@@ -7,7 +7,7 @@ const ticket = /^[A-Z][A-Z0-9]+-\d+$/;
 export const choiceIcons = {
   people: "user", meeting: "video", break: "coffee", ignore: "x", review: "list", done: "moon", yes: "check",
   fix: "sliders", board: "list", fine: "check", first: "play", drop: "trash", keep: "check", plan: "plus",
-  later: "clock", today: "moon", task: "target",
+  later: "clock", today: "moon", task: "target", rule: "sparkle",
 };
 
 const taskLine = t => t ? [t.key, t.title].filter(Boolean).join(" ") : "";

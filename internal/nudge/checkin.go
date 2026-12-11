@@ -2,6 +2,7 @@ package nudge
 
 import (
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/jmeekerdev/niriban/internal/attrib"
@@ -54,8 +55,37 @@ func (c Config) untasked(in Input, plan func() []PlanTask) (Prompt, bool) {
 	if len(opts) == 0 {
 		return Prompt{}, false
 	}
+	opts = append(opts, choices["untasked"][:len(choices["untasked"])-len(putOff)]...)
+	if c, ok := ruleChoice(in.Segments, from); ok {
+		opts = append(opts, c)
+	}
 	return Prompt{ID: fmt.Sprintf("untasked:%d", from.UnixMilli()), Kind: "untasked", From: from, Sec: secs(in.Now.Sub(from)),
-		Choices: append(opts, choices["untasked"]...)}, true
+		Choices: append(opts, putOff...)}, true
+}
+
+// ruleChoice opens the rule editor on a draft for the window that held most of the untasked time since from.
+func ruleChoice(segs []attrib.Segment, from time.Time) (Choice, bool) {
+	spent, seen := map[string]time.Duration{}, map[string]attrib.Subject{}
+	best := ""
+	for _, s := range segs {
+		if s.Start.Before(from) || s.Task != "" || s.Meeting || s.Manual || s.Seen == (attrib.Subject{}) {
+			continue
+		}
+		spent[s.Label] += s.Duration()
+		seen[s.Label] = s.Seen
+		if best == "" || spent[s.Label] > spent[best] {
+			best = s.Label
+		}
+	}
+	if best == "" {
+		return Choice{}, false
+	}
+	q := url.Values{"app_id": {seen[best].AppID}, "label": {best}}
+	if seen[best].URL != "" {
+		q.Set("url", seen[best].URL)
+	}
+	return Choice{ID: "rule", Label: "Make a rule", Open: "rules?" + q.Encode(),
+		Tip: "Opens the rule editor with a rule for " + best + "; once saved it applies to this stretch too"}, true
 }
 
 // stretch is when the run of segments matching same that reaches the last one began;

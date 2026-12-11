@@ -270,3 +270,44 @@ func TestValidateNudges(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadReadsEditableRulesBesideConfig(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "config.toml"), []byte("[[rules]]\napp_id = \"^fixed$\"\nignore = true\n"), 0o600)
+	want := []Rule{{URL: `^https://wiki\.corp/(\w+)`, Label: "Wiki: $1"}, {Title: "Bank", Ignore: true}}
+	if err := SaveRules(filepath.Join(dir, "rules.toml"), want); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(filepath.Join(dir, "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Rules) != 1 || cfg.Rules[0].AppID != "^fixed$" {
+		t.Fatalf("config rules: %+v", cfg.Rules)
+	}
+	if len(cfg.UserRules) != 2 || cfg.UserRules[0] != want[0] || cfg.UserRules[1] != want[1] {
+		t.Fatalf("editable rules: %+v", cfg.UserRules)
+	}
+}
+
+func TestLoadRulesMissingIsEmptyAndUnknownKeysFail(t *testing.T) {
+	dir := t.TempDir()
+	if rs, err := LoadRules(filepath.Join(dir, "rules.toml")); err != nil || len(rs) != 0 {
+		t.Fatalf("missing file: %v %v", rs, err)
+	}
+	bad := filepath.Join(dir, "bad.toml")
+	os.WriteFile(bad, []byte("[[rules]]\nurl = \"x\"\nlabl = \"y\"\n"), 0o600)
+	if _, err := LoadRules(bad); err == nil {
+		t.Fatal("unknown key accepted")
+	}
+}
+
+func TestSaveRulesEmptyListRoundTrips(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sub", "rules.toml")
+	if err := SaveRules(path, nil); err != nil {
+		t.Fatal(err)
+	}
+	if rs, err := LoadRules(path); err != nil || len(rs) != 0 {
+		t.Fatalf("got %v %v", rs, err)
+	}
+}

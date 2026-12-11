@@ -54,7 +54,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	opt, err := attrib.NewOptions(config.Default())
+	cfg := config.Default()
+	cfg.Rules = []config.Rule{{AppID: `^org\.keepassxc`, Ignore: true}}
+	if cfg.UserRules, err = config.LoadRules(filepath.Join(*dir, "rules.toml")); err != nil {
+		log.Fatal(err)
+	}
+	opt, err := attrib.NewOptions(cfg)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -68,6 +73,7 @@ func main() {
 	}
 	seed(add)
 	seedWeek(add, st)
+	seedWindows(add)
 	if *nudges {
 		seedNudges(tr, add, st)
 	} else if *planNudges {
@@ -76,11 +82,20 @@ func main() {
 	go live.Run(context.Background(), tr, hub, 5*time.Second)
 
 	srv := &web.Server{Store: st, Hub: hub, Opt: opt, MinReport: time.Minute, Jira: fakeJira{}, FinishTickets: true, Token: "dev", Addr: *addr,
-		Now: time.Now, Log: slog.Default(),
-		Open: func(key string) { log.Printf("would open workspace %s", key) },
+		Now: time.Now, Log: slog.Default(), RulesFile: filepath.Join(*dir, "rules.toml"), OnRules: tr.Refresh,
+		FixedRules: cfg.Rules, UserRules: cfg.UserRules,
+		TemplatesDir: filepath.Join(*dir, "templates"), JiraConfig: devJira(),
+		Open: func(key, tpl string) { log.Printf("would open workspace %s (template %q)", key, tpl) },
 		Emit: func(w event.Wire) error { add(event.FromWire(w, os.Getuid(), time.Now())); return nil }}
 	fmt.Printf("http://%s/login?t=dev  (data in %s)\n", *addr, *dir)
 	log.Fatal(http.ListenAndServe(*addr, srv.Handler()))
+}
+
+// devJira mirrors the default launch list, with an AI user so every entry shows.
+func devJira() config.Jira {
+	j := config.Default().Jira
+	j.AIUser = "claude"
+	return j
 }
 
 // seed writes manual entries over the morning so the day view has something to show.
@@ -134,6 +149,34 @@ func seedWeek(add func(...event.Event), st *store.Store) {
 			}
 		}
 	}
+}
+
+// seedWindows records yesterday's late afternoon window by window (after seedWeek's entries), for the rule editor.
+func seedWindows(add func(...event.Event)) {
+	now := time.Now()
+	start := time.Date(now.Year(), now.Month(), now.Day()-1, 15, 30, 0, 0, now.Location())
+	ev := func(min int, source, kind string, data map[string]any) event.Event {
+		return event.Event{TS: start.Add(time.Duration(min) * time.Minute), Source: source, Kind: kind, UID: os.Getuid(), Data: data}
+	}
+	focus := func(min int, app, title string) event.Event {
+		return ev(min, "niri", "focus", map[string]any{"app_id": app, "title": title, "pid": 100})
+	}
+	tab := func(min, id int, url, title string) []event.Event {
+		return []event.Event{ev(min, "browser", "tab", map[string]any{"window_id": 1, "tab_id": id, "url": url, "title": title}),
+			focus(min, "brave-browser", title+" - Brave")}
+	}
+	for m := 0; m <= 150; m++ {
+		add(ev(m, "daemon", "heartbeat", map[string]any{}))
+	}
+	add(focus(0, "foot", "~/src/infra"))
+	add(ev(19, "browser", "focus", map[string]any{"window_id": 1}))
+	add(tab(20, 7, "https://github.com/acme/infra/pull/42", "Fix backup rotation by dev · Pull Request #42 · acme/infra")...)
+	add(tab(45, 8, "https://wiki.corp/ops/runbooks/backups", "Backups runbook - Ops wiki")...)
+	add(tab(65, 9, "https://wiki.corp/eng/onboarding", "Onboarding - Eng wiki")...)
+	add(focus(80, "org.keepassxc.KeePassXC", "Passwords.kdbx - KeePassXC"))
+	add(focus(83, "org.gnome.Nautilus", "Downloads"))
+	add(tab(95, 10, "https://bank.example/accounts", "Accounts - Example Bank")...)
+	add(focus(105, "foot", "~/src/infra"))
 }
 
 // seedNudges: away from 40 to 5 minutes ago, back on a timer, and the working day ended 35 minutes ago.

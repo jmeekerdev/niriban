@@ -37,7 +37,7 @@ func Answer(id, choice, note string, at time.Time) ([]event.Wire, error) {
 	kind, rest, _ := strings.Cut(id, ":")
 	key, isTask := strings.CutPrefix(choice, "task:")
 	valid := slices.ContainsFunc(choices[kind], func(c Choice) bool { return c.ID == choice }) ||
-		kind == "untasked" && isTask && ticket.MatchString(key)
+		kind == "untasked" && (isTask && ticket.MatchString(key) || choice == "rule")
 	if !valid {
 		return nil, fmt.Errorf("nudge: %q is not an answer to %q (want one of %s)", choice, id, choiceIDs(kind))
 	}
@@ -89,7 +89,7 @@ func choiceIDs(kind string) string {
 		}
 	}
 	if kind == "untasked" {
-		ids = append(ids, "task:KEY")
+		ids = append(ids, "rule", "task:KEY")
 	}
 	return strings.Join(ids, "|")
 }

@@ -84,7 +84,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		return fmt.Errorf("user socket: %w", err)
 	}
 	sharedLn := d.listenShared()
-	httpSrv, httpLn, err := d.listenHTTP(in, d.webServer(st, hub, opt, in))
+	httpSrv, httpLn, err := d.listenHTTP(in, d.webServer(st, hub, opt, in, tracker.Refresh))
 	if err != nil {
 		userLn.Close()
 		stateLn.Close()
@@ -223,8 +223,10 @@ func splitHTTP(extension, ui http.Handler) http.Handler {
 }
 
 // webServer prepares the web UI; its token is filled in when the HTTP listener starts.
-func (d *Daemon) webServer(st *store.Store, hub *live.Hub, opt *attrib.Options, in *ingest.Ingester) *web.Server {
+func (d *Daemon) webServer(st *store.Store, hub *live.Hub, opt *attrib.Options, in *ingest.Ingester, refresh func()) *web.Server {
 	ui := &web.Server{Store: st, Hub: hub, Opt: opt, Addr: d.Config.HTTPAddr, Now: time.Now, Log: d.Log,
+		RulesFile: d.Paths.RulesFile(), FixedRules: d.Config.Rules, UserRules: d.Config.UserRules, OnRules: refresh,
+		TemplatesDir: d.Paths.TemplatesDir(), JiraConfig: d.Config.Jira,
 		MinReport: time.Duration(d.Config.MinReportMinutes) * time.Minute,
 		Emit:      func(w event.Wire) error { return in.Accept(ingest.UserPolicy, w, os.Getuid()) },
 		Open:      d.openTicket}
@@ -235,9 +237,13 @@ func (d *Daemon) webServer(st *store.Store, hub *live.Hub, opt *attrib.Options, 
 }
 
 // openTicket runs `niriban jira open KEY` so the CLI keeps owning the launch record.
-func (d *Daemon) openTicket(key string) {
+func (d *Daemon) openTicket(key, template string) {
+	args := []string{"jira", "open"}
+	if template != "" {
+		args = append(args, "-template", template)
+	}
 	go func() {
-		out, err := exec.Command(d.Self, "jira", "open", "--", key).CombinedOutput()
+		out, err := exec.Command(d.Self, append(args, "--", key)...).CombinedOutput()
 		if err != nil {
 			d.Log.Warn("could not open ticket workspace", "key", key, "err", err, "out", strings.TrimSpace(string(out)))
 		}

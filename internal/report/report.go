@@ -184,15 +184,16 @@ func dur(d time.Duration) string {
 
 // TimelineSegment is one attributed segment in `timeline -json`, for front-ends.
 type TimelineSegment struct {
-	Start      time.Time `json:"start"`
-	End        time.Time `json:"end"`
-	Sec        int64     `json:"sec"`
-	Label      string    `json:"label"`
-	Task       string    `json:"task,omitempty"`
-	User       string    `json:"user,omitempty"`
-	Meeting    bool      `json:"meeting,omitempty"`
-	Manual     bool      `json:"manual,omitempty"`
-	Confidence string    `json:"confidence"`
+	Start      time.Time       `json:"start"`
+	End        time.Time       `json:"end"`
+	Sec        int64           `json:"sec"`
+	Label      string          `json:"label"`
+	Task       string          `json:"task,omitempty"`
+	User       string          `json:"user,omitempty"`
+	Meeting    bool            `json:"meeting,omitempty"`
+	Manual     bool            `json:"manual,omitempty"`
+	Confidence string          `json:"confidence"`
+	Seen       *attrib.Subject `json:"seen,omitempty"` // the window the label came from, for making rules
 }
 
 // Timeline converts segments to their front-end form.
@@ -203,8 +204,12 @@ func Timeline(segs []attrib.Segment) []TimelineSegment {
 		if g.Confidence == attrib.Low {
 			conf = "low"
 		}
-		out = append(out, TimelineSegment{Start: g.Start, End: g.End, Sec: int64(g.Duration() / time.Second), Label: g.Label,
-			Task: g.Task, User: g.User, Meeting: g.Meeting, Manual: g.Manual, Confidence: conf})
+		ts := TimelineSegment{Start: g.Start, End: g.End, Sec: int64(g.Duration() / time.Second), Label: g.Label,
+			Task: g.Task, User: g.User, Meeting: g.Meeting, Manual: g.Manual, Confidence: conf}
+		if g.Seen != (attrib.Subject{}) {
+			ts.Seen = &g.Seen
+		}
+		out = append(out, ts)
 	}
 	return out
 }

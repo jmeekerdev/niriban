@@ -61,7 +61,7 @@ func newRig(t *testing.T) *rig {
 		now: time.Date(2027, 1, 4, 10, 0, 0, 0, time.Local)}
 	r.srv = &Server{Store: st, Hub: live.NewHub(), Opt: opt, Jira: r.jira, FinishTickets: true, Token: "secret", Addr: addr,
 		Now:  func() time.Time { return r.now },
-		Open: func(key string) { r.opened = append(r.opened, key) },
+		Open: func(key, tpl string) { r.opened = append(r.opened, strings.TrimSpace(key+" "+tpl)) },
 		Emit: func(w event.Wire) error { r.sent = append(r.sent, w); return nil }}
 	r.h = r.srv.Handler()
 	return r

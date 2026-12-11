@@ -27,6 +27,10 @@ const prompts = scenario !== "nudge" ? undefined : [
   { id: "defer:7:4", kind: "defer", count: 4, task: { id: 7, key: "OPS-7", title: "Rotate the backup keys" },
     choices: [{ id: "first", label: "Do it first" }, { id: "drop", label: "Drop" }, { id: "keep", label: "Keep" },
       { id: "later", label: "Later" }, { id: "today", label: "Not today" }] },
+  { id: "untasked:1", kind: "untasked", from: ago(25), sec: 25 * 60,
+    choices: [{ id: "task:OPS-412", label: "OPS-412" }, { id: "task:OPS-7", label: "OPS-7" }, { id: "fix", label: "Something else", open: "day" },
+      { id: "ignore", label: "Not task work" }, { id: "rule", label: "Make a rule", open: "rules?app_id=firefox&label=Web%3A+wiki.corp" },
+      { id: "later", label: "Later" }, { id: "today", label: "Not today" }] },
 ];
 const state = () => ({ at: now(), day: now().slice(0, 10), current: current ? { ...current, since: now() } : null, today, prompts });
 

@@ -395,6 +395,28 @@ launch = [
   your home directory, or grant access with a default ACL:
   `setfacl -m u:ai:rwx,d:u:ai:rwx ~/work` (plus `setfacl -m u:ai:x ~`).
 
+#### Workspace templates
+
+To open different windows for different kinds of ticket, add templates in
+`~/.config/niriban/templates/`, one TOML file each (or use the web UI's **Templates** page):
+
+```toml
+# ~/.config/niriban/templates/db.toml
+name     = "DB maintenance"
+projects = ["OPS"]          # tickets in these projects use it
+key_regex = "^OPS-(1|2)"    # or tickets whose key matches (wins over projects)
+launch = [
+  ["brave", "--new-window", "{url}"],
+  ["foot", "-e", "ssh", "db-03"],
+  ["foot", "-D", "{dir}"],
+]
+```
+
+`jira open KEY` uses the template whose `key_regex` matches the key, else one listing its project
+(on a tie, the first by file name), else `jira.launch`. `jira open -template db KEY` picks one by
+file name. `launch` works exactly as above, with the same placeholders. `niriban doctor` warns
+about template files it can't read.
+
 #### Worklogs
 
 niriban logs your ticket time to Jira, one worklog per ticket per day, after you review it.
@@ -459,6 +481,16 @@ After that the app opens straight to the board. If the cookie is ever cleared, o
   you answered "people" for in an away prompt. Below that is time by task for the week, and a list of today's cards
   that have been carried over three or more days. Click a day to open it in the Day view. **Week** in the Day
   view jumps back. Links like `#week/2026-12-01` and `#day/2026-12-01` open a given date.
+- **Rules:** edits your label rules (see [Label rules](#label-rules)). Add a rule, or start one from a window:
+  **Make a rule** in the list of the last 7 days' windows, or **Rule…** on a row in the Day view. While you edit,
+  the page shows which windows the rule decides and what saving would change, replayed over the last 7 days.
+  **Save** writes `~/.config/niriban/rules.toml` and takes effect at once everywhere, past days included. Rules
+  from `config.toml` are listed read-only and run first.
+- **Templates:** edits workspace templates (see [Workspace templates](#workspace-templates)). Each window is one
+  command line, written as in a shell. The preview fills in the placeholders for a ticket key you type, shows the
+  windows as columns left to right, and says which template that ticket would really get. **Open KEY with this
+  template** opens a saved template's workspace to try it. `jira.launch` from `config.toml` is shown read-only as
+  the fallback.
 
 ### Prompts
 
@@ -479,7 +511,9 @@ the gap) and **Not today** (no more of them today), and one you ignore is not re
   is all it needs; **No** opens the day view, to edit the timeline if needed.
 - **25m on no task** after `check_untasked` with no task credited and no timer running. The tickets on today's plan
   or worked on today are one-click answers that credit the stretch to that ticket. **Something else** opens the day
-  view, and **Not task work** stops this question for the day.
+  view, and **Not task work** stops this question for the day. **Make a rule** opens the rule editor with a draft for
+  the window most of the stretch was spent in; give it a ticket or label and save, and it applies to this stretch and
+  from then on.
 - **Midday check: 3 planned, 1 touched, ~4h left** once a day at `midday` (or 3 hours before `day_end`, if that is
   earlier) while planned cards are untouched. **Replan** opens the board.
 - **Put off 4 days: OPS-7 Rotate keys** for a card carried over 3 or more times and not touched today. **Do it
@@ -590,11 +624,16 @@ task  = "OPS-412"                  # keep the built-in label, set the task
 
 Unknown keys are rejected, so `doctor` reports typos.
 
+The web UI's **Rules** page keeps its rules in `~/.config/niriban/rules.toml`, in the same format. They
+run after the rules in `config.toml`, so a config managed by Nix or home-manager can stay read-only.
+
 ## Files
 
 | Path | Contents |
 |---|---|
 | `~/.config/niriban/config.toml` | configuration |
+| `~/.config/niriban/rules.toml` | label rules from the web UI's Rules page |
+| `~/.config/niriban/templates/*.toml` | ticket workspace templates |
 | `~/.config/niriban/token` | extension bearer token (0600) |
 | `~/.config/niriban/web-token` | web UI sign-in token (0600) |
 | `~/.local/share/niriban/niriban.db` | event database (0600) |

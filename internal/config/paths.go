@@ -45,3 +45,4 @@ func (p Paths) UserSocket() string   { return filepath.Join(p.RuntimeDir, "inges
 func (p Paths) StateSocket() string  { return filepath.Join(p.RuntimeDir, "state.sock") }
 func (p Paths) SharedSocket() string { return filepath.Join(p.SharedDir, "ingest.sock") }
 func (p Paths) OutboxDir() string    { return filepath.Join(p.SharedDir, "outbox") }
+func (p Paths) RulesFile() string    { return RulesFileFor(p.ConfigFile()) }

@@ -96,6 +96,11 @@ func (t *Tracker) Add(evs ...event.Event) {
 		t.evs = slices.Insert(t.evs, i, e)
 	}
 	t.mu.Unlock()
+	t.Refresh()
+}
+
+// Refresh asks Run to publish soon, e.g. after the rules change.
+func (t *Tracker) Refresh() {
 	select {
 	case t.changed <- struct{}{}:
 	default:

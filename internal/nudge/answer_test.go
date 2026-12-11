@@ -47,9 +47,17 @@ func TestAnswerEndOfDay(t *testing.T) {
 	assertDismiss(t, ws[0], "eod:2026-12-10", "done")
 }
 
+func TestAnswerUntaskedWithARule(t *testing.T) {
+	ws, err := Answer("untasked:1", "rule", "", at(10, 30))
+	if err != nil || len(ws) != 1 {
+		t.Fatalf("%+v %v", ws, err)
+	}
+	assertDismiss(t, ws[0], "untasked:1", "rule")
+}
+
 func TestAnswerRejectsNonsense(t *testing.T) {
 	for _, a := range [][2]string{{"away:1-2", "dance"}, {"away:x", "break"}, {"away:5-2", "break"}, {"lunch:1", "done"},
-		{"eod:2026-12-10", "people"}, {"untasked:1", "task:not a key"}, {"long:1", "task:OPS-1"}, {"defer:1:3", "plan"},
+		{"eod:2026-12-10", "people"}, {"untasked:1", "task:not a key"}, {"long:1", "task:OPS-1"}, {"long:1", "rule"}, {"defer:1:3", "plan"},
 		{"untasked:x", "task:OPS-1"}, {"untasked:99999999999999", "task:OPS-1"}} {
 		if _, err := Answer(a[0], a[1], "", at(10, 30)); err == nil {
 			t.Errorf("%v: no error", a)

@@ -39,7 +39,13 @@ func TestWebViewOpensAView(t *testing.T) {
 	if err := webRun(d, []string{"-open", "-view", "day"}); err != nil || opened != "http://127.0.0.1:47321/login?t=tok#day" {
 		t.Fatalf("%v %q", err, opened)
 	}
-	if err := webRun(d, []string{"-view", "settings"}); err == nil {
-		t.Fatal("unknown view accepted")
+	rule := "rules?app_id=firefox&label=Web%3A+wiki"
+	if err := webRun(d, []string{"-open", "-view", rule}); err != nil || opened != "http://127.0.0.1:47321/login?t=tok#"+rule {
+		t.Fatalf("%v %q", err, opened)
+	}
+	for _, v := range []string{"settings", "settings?x=1"} {
+		if err := webRun(d, []string{"-view", v}); err == nil {
+			t.Fatalf("unknown view %q accepted", v)
+		}
 	}
 }

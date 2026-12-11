@@ -283,7 +283,7 @@ func (s *Server) start(r *http.Request, day string, t store.Task) error {
 		return err
 	}
 	if t.Key != "" {
-		s.Open(t.Key)
+		s.Open(t.Key, "")
 		return nil
 	}
 	return s.Emit(event.Wire{Source: "manual", Kind: "start", Data: map[string]any{"label": t.Title, "task": "", "meeting": false}})

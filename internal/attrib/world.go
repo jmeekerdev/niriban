@@ -241,7 +241,7 @@ func (w *world) context() Context {
 		key := ticketWorkspace(f.workspace)
 		return Context{Label: "Workspace " + key, Task: key, Confidence: High}
 	}
-	subj := subject{AppID: f.appID, Title: f.title}
+	subj := Subject{AppID: f.appID, Title: f.title}
 	uid := f.uid
 	var c Context
 	switch {
@@ -262,9 +262,10 @@ func (w *world) context() Context {
 	default:
 		c = Context{Label: "App: " + f.appID, Confidence: High}
 	}
+	c.Seen = subj
 	if r, ok := w.opt.rules.apply(subj); ok {
 		if r.Ignore {
-			return Context{Ignore: true}
+			return Context{Ignore: true, Seen: subj}
 		}
 		c.Label = cmpOr(r.Label, c.Label)
 		c.Task = cmpOr(r.Task, c.Task)

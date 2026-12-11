@@ -9,8 +9,12 @@ import (
 	"github.com/jmeekerdev/niriban/internal/config"
 )
 
-// subject is what rules match against: the window's app_id and its tab's URL and title (or the window title).
-type subject struct{ AppID, URL, Title string }
+// Subject is what rules match against: the window's app_id and its tab's URL and title (or the window title).
+type Subject struct {
+	AppID string `json:"app_id"`
+	URL   string `json:"url,omitempty"`
+	Title string `json:"title"`
+}
 
 type ruleResult struct {
 	Label, Task string
@@ -51,7 +55,7 @@ func compileRules(cfg []config.Rule) (rules, error) {
 
 // apply returns the first matching rule's result; $N in label and task expands
 // to capture groups numbered across app_id, url and title in that order.
-func (rs rules) apply(s subject) (ruleResult, bool) {
+func (rs rules) apply(s Subject) (ruleResult, bool) {
 	for _, r := range rs {
 		groups, ok := r.match(s)
 		if !ok {
@@ -64,7 +68,17 @@ func (rs rules) apply(s subject) (ruleResult, bool) {
 	return ruleResult{}, false
 }
 
-func (r rule) match(s subject) ([]string, bool) {
+// index is the first matching rule, or -1.
+func (rs rules) index(s Subject) int {
+	for i, r := range rs {
+		if _, ok := r.match(s); ok {
+			return i
+		}
+	}
+	return -1
+}
+
+func (r rule) match(s Subject) ([]string, bool) {
 	groups := []string{""}
 	for _, p := range []struct {
 		re *regexp.Regexp
