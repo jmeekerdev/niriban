@@ -25,8 +25,8 @@ live work tracking. It replaces a general-purpose shell such as Noctalia:
   The daemon decides when they fire and keeps them, with the daily goal, in
   `~/.config/niriban/reminders.toml`, shared with the web UI. While the shell runs,
   the web UI leaves the notifications to it.
-- **Lock screen** (ext-session-lock + PAM) on every monitor. Idle lock, and lock
-  before suspend. The lock sets logind's `LockedHint`, so niriban stops crediting
+- **Lock screen** (ext-session-lock + PAM) on every monitor. Lock and suspend
+  when idle, and lock before suspend (Settings → Session and displays). The lock sets logind's `LockedHint`, so niriban stops crediting
   as soon as you lock. The clock follows the 24-hour setting. The lock screen also
   shows the item that was paused, today's total against your goal, the next
   timed reminder and any waiting check-ins. Each can be turned off in
@@ -34,8 +34,11 @@ live work tracking. It replaces a general-purpose shell such as Noctalia:
 - **Power menu**: lock, suspend, log out, reboot, power off, restart shell.
   Destructive actions need a second press.
 - **Launcher** with fuzzy search over apps and shell actions.
-- **Notification server** with toasts and history.
-- **Polkit agent**, plus volume and brightness OSD.
+- **Notification server** with toasts and history, and a **polkit agent**. Either
+  can be switched off in Settings → Session and displays, to keep another one.
+- **Volume and brightness OSD**.
+- **Prompts**: niriban's check-ins and away questions appear under the bar
+  (hidden in Do Not Disturb); see [USAGE.md, Prompts](../USAGE.md#prompts).
 - **Dock memory**: when a set of monitors returns, the shell restores monitor
   positions and puts workspaces and windows back where they were. See below.
 - **Eight themes**: Nebula, Ember, Glacier, Verdant, Sakura and Graphite (dark),
@@ -53,8 +56,8 @@ services.niriban = {
 ```
 
 Turn off whatever it replaces, because two of each will fight: Noctalia (or another
-bar), mako/dunst (notifications), other polkit agents, and any swaylock or hyprlock
-idle setup. The shell locks on idle itself (Settings → Session).
+bar), mako/dunst (notifications) and other polkit agents (or switch the shell's own off
+in Settings), and any swaylock or hyprlock idle setup. The shell locks on idle itself (Settings → Session).
 
 ### NixOS without flakes
 
@@ -63,7 +66,7 @@ In `configuration.nix`, fetch a release tag and define the user services yoursel
 ```nix
 { pkgs, ... }:
 let
-  tag = "v0.1.0";   # a release tag from this repo
+  tag = "v0.11.1";   # a release tag from this repo
   nirisrc = builtins.fetchTarball {
     url = "https://github.com/jmeekerdev/niriban/archive/${tag}.tar.gz";
     sha256 = "...";  # nix-prefetch-url --unpack <the url above>
@@ -141,7 +144,7 @@ binds {
 }
 ```
 
-Other functions: `drawer`, `trackStop`, `jiraOpen <KEY>`, `worklog` (the day's Jira worklogs, for review), `dnd`, `reload`, `closeAll`, `theme <Name>`,
+Other functions: `drawer`, `popup network|audio|calendar` (a bar popup on the focused monitor), `lockState`, `trackStop`, `jiraOpen <KEY>`, `worklog` (the day's Jira worklogs, for review), `dnd`, `reload`, `closeAll`, `theme <Name>`,
 `notify <summary> <body>`. `niriban-shell ipc show` lists them all.
 
 `loginctl lock-session` also locks, and the shell locks before the system sleeps.
@@ -156,7 +159,7 @@ as Qt patterns (e.g. `"hh:mm"`, `"dddd d MMM"`) besides the presets in the panel
 `weekStart` is 0 for Sunday or 1 for Monday. `todayOrder` and `systemOrder` hold the sidebar's
 card order (empty is the default); **Sidebar card order** in the panel resets both. `jiraProject` overrides `default_project` from
 `config.toml` for tickets made in the shell. The daily goal and reminders in the panel
-are saved by the daemon to `reminders.toml` (see INSTALL.md, Goal and reminders); the old
+are saved by the daemon to `reminders.toml` (see [USAGE.md, Goal and reminders](../USAGE.md#goal-and-reminders)); the old
 `dailyGoalHours` and reminder keys in `shell.json` are read once, to move them there.
 
 ## Dock memory

@@ -30,7 +30,7 @@ func runWeb(args []string) error {
 		open:  func(url string) error { return exec.Command("xdg-open", url).Start() }}, args)
 }
 
-const webUsage = "usage: niriban web [-open] [-view board|day|week|review|rules|templates]"
+const webUsage = "usage: niriban web [-open] [-view board|day|week|review|rules|templates|reminders]"
 
 // webRun prints the link that signs a browser in to the web UI, or opens it with -open.
 func webRun(d webDeps, args []string) error {
@@ -38,7 +38,7 @@ func webRun(d webDeps, args []string) error {
 	fs.SetOutput(io.Discard)
 	open := fs.Bool("open", false, "open the link in the default browser")
 	review := fs.Bool("review", false, "go straight to the end-of-day review (as -view review)")
-	view := fs.String("view", "", "open on a view: board, day, week, review, rules or templates; rules?QUERY drafts a rule")
+	view := fs.String("view", "", "open on a view: board, day, week, review, rules, templates or reminders; rules?QUERY drafts a rule")
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("%w\n%s", err, webUsage)
 	}
@@ -46,7 +46,7 @@ func webRun(d webDeps, args []string) error {
 		*view = "review"
 	}
 	name, _, _ := strings.Cut(*view, "?")
-	if !slices.Contains([]string{"", "board", "day", "week", "review", "rules", "templates"}, name) {
+	if !slices.Contains([]string{"", "board", "day", "week", "review", "rules", "templates", "reminders"}, name) {
 		return fmt.Errorf("web: no view %q\n%s", *view, webUsage)
 	}
 	tok, err := d.token()
