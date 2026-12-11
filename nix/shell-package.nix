@@ -22,7 +22,7 @@ stdenvNoCC.mkDerivation {
   passthru.fonts = [ inter jetbrains-mono ];
 
   meta = {
-    description = "Quickshell desktop shell for Niri built around niriban";
+    description = "Quickshell desktop shell for niri, sway and Hyprland built around niriban";
     mainProgram = "niriban-shell";
     license = lib.licenses.mit;
     platforms = lib.platforms.linux;

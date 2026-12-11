@@ -312,3 +312,50 @@ func TestSaveRulesEmptyListRoundTrips(t *testing.T) {
 		t.Fatalf("got %v %v", rs, err)
 	}
 }
+
+func TestValidateCompositor(t *testing.T) {
+	c := Default()
+	if c.Compositor != "auto" {
+		t.Fatalf("default compositor %q", c.Compositor)
+	}
+	for _, name := range []string{"auto", "niri", "sway", "hyprland", "none"} {
+		c.Compositor = name
+		if err := c.Validate(); err != nil {
+			t.Errorf("%s rejected: %v", name, err)
+		}
+	}
+	c.Compositor = "mutter"
+	if c.Validate() == nil {
+		t.Fatal("bad compositor accepted")
+	}
+}
+
+func TestTaskFiles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "c.toml")
+	os.WriteFile(path, []byte("[tasks]\nfiles = [\"~/notes/todo.md\", \"/srv/todo.txt\"]\n"), 0o600)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, _ := os.UserHomeDir()
+	if got := cfg.Tasks.Paths(); len(got) != 2 || got[0] != filepath.Join(h, "notes/todo.md") || got[1] != "/srv/todo.txt" || !cfg.Tasks.FinishOnDone {
+		t.Fatalf("tasks %+v %v", cfg.Tasks, got)
+	}
+	if len(Default().Tasks.Files) != 0 {
+		t.Fatal("task files by default")
+	}
+}
+
+func TestValidateTaskFiles(t *testing.T) {
+	for name, files := range map[string][]string{
+		"empty":    {""},
+		"relative": {"todo.md"},
+		"type":     {"/x/todo.org"},
+	} {
+		c := Default()
+		c.Tasks.Files = files
+		if c.Validate() == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}

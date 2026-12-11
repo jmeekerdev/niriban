@@ -1,4 +1,4 @@
-package niri
+package wm
 
 import (
 	"strings"

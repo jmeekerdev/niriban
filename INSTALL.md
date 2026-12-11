@@ -12,8 +12,10 @@ niriban has these parts:
 The daemon also serves the web UI (board, day editor, week report, rule and template editors) on
 `127.0.0.1:47321`; `niriban web -open` signs you in.
 
-Requirements: Linux, the [Niri](https://github.com/YaLTeR/niri) compositor
-(developed against 26.04), and a Chromium-based browser for the extension.
+Requirements: Linux, one of [niri](https://github.com/YaLTeR/niri) (developed against 26.04),
+[sway](https://swaywm.org) (1.10 or later) or [Hyprland](https://hypr.land) (tested with 0.57), and a
+Chromium-based browser for the extension. niriban finds the running compositor by itself; set
+`compositor` in config.toml to choose one ([USAGE.md](USAGE.md#configuration)).
 
 Idle detection is built in: niriban asks the compositor directly
 (`ext_idle_notifier_v1` version 2, "input idle"), so it works alongside any
@@ -196,13 +198,20 @@ systemctl --user daemon-reload
 systemctl --user enable --now niriban
 ```
 
-The daemon needs `NIRI_SOCKET` and `WAYLAND_DISPLAY` in the systemd user
-environment (Niri's socket for windows, the Wayland socket for idle). Starting Niri with `niri-session` imports them. Otherwise run
-`systemctl --user import-environment NIRI_SOCKET WAYLAND_DISPLAY` from your
-Niri startup.
+The daemon needs the compositor's socket and `WAYLAND_DISPLAY` in the systemd user
+environment (the compositor's socket for windows, the Wayland socket for idle):
 
-Without systemd, start `niriban daemon` from your Niri config
-(`spawn-at-startup "niriban" "daemon"`).
+| Compositor | Variables | Usually imported by |
+|---|---|---|
+| niri | `NIRI_SOCKET WAYLAND_DISPLAY` | `niri-session` |
+| sway | `SWAYSOCK WAYLAND_DISPLAY XDG_CURRENT_DESKTOP` | your sway config, see below |
+| Hyprland | `HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY XDG_CURRENT_DESKTOP` | `uwsm`, or your Hyprland config |
+
+If your session doesn't import them, do it from the compositor's startup, for example in sway:
+`exec systemctl --user import-environment SWAYSOCK WAYLAND_DISPLAY XDG_CURRENT_DESKTOP`.
+
+Without systemd, start `niriban daemon` from the compositor's config instead
+(niri: `spawn-at-startup "niriban" "daemon"`; sway: `exec niriban daemon`; Hyprland: `exec-once`).
 
 ### 4. Shell hooks
 
@@ -306,9 +315,9 @@ niriban today             # where today's time went, by context and task (-date 
 niriban timeline          # the same as ordered segments; runs shorter than -brief (1m) fold together
 ```
 
-`doctor` checks the Niri socket, the idle source, Jira (when configured), workspace templates, the
+`doctor` checks the compositor (which one, and its version), the idle source, Jira (when configured), workspace templates, the
 reminders file, PipeWire, logind (lock and suspend), the daemon socket, the extension endpoint and token,
-and the shared socket. It also shows when each source (niri, idle, shell, browser, claude) last reported,
+and the shared socket. It also shows when each source (wm, idle, shell, browser, claude) last reported,
 per user.
 
 Next: [USAGE.md](USAGE.md) covers reports, corrections, Jira, the web UI, reminders, prompts and
@@ -318,8 +327,9 @@ every configuration key.
 
 ## Troubleshooting
 
-- **`niri: NIRI_SOCKET is not set`**: the user service didn't inherit Niri's
-  environment. See the `import-environment` note in section B, step 3.
+- **`compositor: no supported compositor found`**: the user service didn't inherit the
+  compositor's environment. See the `import-environment` table in section B, step 3.
+  With `compositor` set in config.toml, the message names the one variable that is missing.
 - **`idle: using swayidle`** (warning): your compositor lacks input-idle
   support, so niriban fell back to swayidle. Idle inhibitors (video, keep-awake
   toggles) will then hide time away from the keyboard.

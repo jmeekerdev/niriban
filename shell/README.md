@@ -1,6 +1,6 @@
 # niriban shell
 
-A [Quickshell](https://quickshell.org) desktop shell for Niri, built around niriban's
+A [Quickshell](https://quickshell.org) desktop shell for niri, sway and Hyprland, built around niriban's
 live work tracking. It replaces a general-purpose shell such as Noctalia:
 
 - **Bar** on every monitor. It shows:
@@ -119,12 +119,19 @@ in {
 ### Other ways
 
 Without home-manager: `nix run github:jmeekerdev/niriban#niriban-shell`, or from a
-clone, `qs -p shell`. It needs `niri`, `gdbus` (glib) and, for brightness,
+clone, `qs -p shell`. It needs `gdbus` (glib) and, for brightness,
 `brightnessctl` on `PATH`.
 
-## Niri key bindings
+It works with whichever compositor it finds, the way the daemon does: the one
+`XDG_CURRENT_DESKTOP` names, else the first of `NIRI_SOCKET`, `SWAYSOCK` and
+`HYPRLAND_INSTANCE_SIGNATURE` that is set. On sway and Hyprland everything works except
+[dock memory](#dock-memory), which needs niri. On sway, the window title shows only on the
+focused monitor, and the lock screen reads the keyboard layout through `swaymsg`.
+On Hyprland it reads it through `hyprctl`. Both tools come with their compositors.
 
-Everything is reachable through `niriban-shell ipc call shell <function>`:
+## Key bindings
+
+Everything is reachable through `niriban-shell ipc call shell <function>`. For niri:
 
 ```kdl
 binds {
@@ -143,6 +150,23 @@ binds {
     XF86MonBrightnessDown allow-when-locked=true { spawn "niriban-shell" "ipc" "call" "shell" "brightnessDown"; }
 }
 ```
+
+On sway, the same calls go in `~/.config/sway/config`:
+
+```
+bindsym $mod+space exec niriban-shell ipc call shell launcher
+bindsym $mod+t exec niriban-shell ipc call shell today
+bindsym --locked XF86AudioRaiseVolume exec niriban-shell ipc call shell volumeUp
+```
+
+On Hyprland with a Lua config (0.57 and later):
+
+```lua
+hl.bind("SUPER + SPACE", hl.dsp.exec_cmd("niriban-shell ipc call shell launcher"))
+hl.bind("SUPER + T", hl.dsp.exec_cmd("niriban-shell ipc call shell today"))
+```
+
+With a `hyprland.conf`: `bind = SUPER, SPACE, exec, niriban-shell ipc call shell launcher`.
 
 Other functions: `drawer`, `popup network|audio|calendar` (a bar popup on the focused monitor), `lockState`, `trackStop`, `jiraOpen <KEY>`, `worklog` (the day's Jira worklogs, for review), `dnd`, `reload`, `closeAll`, `theme <Name>`,
 `notify <summary> <body>`. `niriban-shell ipc show` lists them all.
@@ -164,7 +188,7 @@ are saved by the daemon to `reminders.toml` (see [USAGE.md, Goal and reminders](
 
 ## Dock memory
 
-The shell remembers, for each set of monitors (identified by make, model and
+On niri only, the shell remembers, for each set of monitors (identified by make, model and
 serial, so a dock that renumbers its ports still counts as the same set):
 
 - each window's workspace;
@@ -183,8 +207,9 @@ turn either part off or forget everything.
 ## Development
 
 ```sh
-node --test tests/*.test.mjs        # logic: niri reducer, dock planner, reminders, themes, …
+node --test tests/*.test.mjs        # logic: niri reducer, compositor model, dock planner, reminders, themes, …
 dev/headless.sh start               # headless sway with 2 monitors, fake niri and niriban
+WM=sway dev/headless.sh start       # the same, with the shell driving sway itself (no fake niri)
 dev/headless.sh qs ipc call shell today
 dev/headless.sh shot today          # screenshots to $OUT (default /tmp/niriban-shell-headless/shots)
 dev/dock-test.sh                    # undock, move a window, redock on a new port: checks the restore
@@ -202,7 +227,7 @@ both Node and QML import. Qt's JavaScript engine lacks object spread, `??=`,
 
 | Directory | Contents |
 |---|---|
-| `services/` | singletons: Niri IPC, niriban state, network, audio, notifications, session, reminders, dock memory, theme, settings |
+| `services/` | singletons: the compositor (`Wm`, with backends in `services/wm/`), Niri IPC, niriban state, network, audio, notifications, session, reminders, dock memory, theme, settings |
 | `modules/` | bar, sidebar, lock screen, overlays (launcher, power menu, settings, OSD), notification toasts, wallpaper, polkit |
 | `components/` | shared widgets: glass surfaces, icons, sliders, toggles, rings, cards |
 | `lib/` | pure logic with tests in `tests/` |

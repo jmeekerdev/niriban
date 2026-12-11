@@ -167,11 +167,12 @@ Overlay {
                             Row2 { label: "Lock when idle"; Stepper { value: root.s.lockAfterMin; step: 1; max: 120; suffix: "m"; zeroText: "Never"; onChanged: v => root.s.lockAfterMin = v } }
                             Row2 { label: "Suspend when idle"; Stepper { value: root.s.suspendAfterMin; step: 5; max: 240; suffix: "m"; zeroText: "Never"; onChanged: v => root.s.suspendAfterMin = v } }
                             Row2 { label: "Lock before suspend"; Toggle { checked: root.s.lockBeforeSuspend; onToggled: v => root.s.lockBeforeSuspend = v } }
-                            Row2 { label: "Put windows back on dock"; Toggle { checked: root.s.restoreWindows; onToggled: v => root.s.restoreWindows = v } }
-                            Row2 { label: "Restore monitor layout"; Toggle { checked: root.s.restoreOutputs; onToggled: v => root.s.restoreOutputs = v } }
+                            Row2 { visible: Wm.kind === "niri"; label: "Put windows back on dock"; Toggle { checked: root.s.restoreWindows; onToggled: v => root.s.restoreWindows = v } }
+                            Row2 { visible: Wm.kind === "niri"; label: "Restore monitor layout"; Toggle { checked: root.s.restoreOutputs; onToggled: v => root.s.restoreOutputs = v } }
                             Row2 { label: "Be the notification daemon"; Toggle { checked: root.s.notificationServer; onToggled: v => root.s.notificationServer = v } }
                             Row2 { label: "Be the polkit agent"; Toggle { checked: root.s.polkitAgent; onToggled: v => root.s.polkitAgent = v } }
                             Row2 {
+                                visible: Wm.kind === "niri"
                                 label: Placement.known + " monitor setup" + (Placement.known === 1 ? "" : "s") + " remembered"
                                 IconButton { icon: "trash"; label: "Forget"; onClicked: Placement.forget() }
                             }

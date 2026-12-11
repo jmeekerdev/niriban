@@ -19,6 +19,7 @@ import (
 // Config is the user-editable configuration in config.toml.
 type Config struct {
 	HTTPAddr          string   `toml:"http_addr"`
+	Compositor        string   `toml:"compositor"`
 	IdleSource        string   `toml:"idle_source"`
 	IdleTimeout       Duration `toml:"idle_timeout"`
 	HeartbeatInterval Duration `toml:"heartbeat_interval"`
@@ -36,6 +37,7 @@ type Config struct {
 	Rules             []Rule   `toml:"rules"`
 	UserRules         []Rule   `toml:"-"` // from rules.toml beside config.toml, which the web UI edits
 	Jira              Jira     `toml:"jira"`
+	Tasks             Tasks    `toml:"tasks"`
 	Nudges            Nudges   `toml:"nudges"`
 }
 
@@ -156,6 +158,33 @@ func (j Jira) validate() error {
 	return nil
 }
 
+// Tasks lists local task files: Markdown checklists (.md) or todo.txt (.txt).
+type Tasks struct {
+	Files        []string `toml:"files"`
+	FinishOnDone bool     `toml:"finish_on_done"` // Done on the board checks the item off in its file
+}
+
+// Paths are the task files with a leading ~/ expanded.
+func (t Tasks) Paths() []string {
+	out := make([]string, 0, len(t.Files))
+	for _, f := range t.Files {
+		out = append(out, home(f))
+	}
+	return out
+}
+
+func (t Tasks) validate() error {
+	for _, f := range t.Files {
+		switch ext := strings.ToLower(filepath.Ext(f)); {
+		case !filepath.IsAbs(home(f)):
+			return fmt.Errorf("tasks.files: %q must be an absolute path or start with ~/", f)
+		case ext != ".md" && ext != ".txt":
+			return fmt.Errorf("tasks.files: %q must end in .md (a Markdown checklist) or .txt (todo.txt)", f)
+		}
+	}
+	return nil
+}
+
 // Rule relabels or ignores matching windows/tabs; patterns are regexes and all given ones must match.
 type Rule struct {
 	AppID  string `toml:"app_id,omitempty" json:"app_id"`
@@ -165,6 +194,9 @@ type Rule struct {
 	Task   string `toml:"task,omitempty" json:"task"`
 	Ignore bool   `toml:"ignore,omitempty" json:"ignore"`
 }
+
+// Compositors are the valid compositor values: auto detects the running one, none records no windows.
+var Compositors = []string{"auto", "niri", "sway", "hyprland", "none"}
 
 // IdleSources are the valid idle_source values (see package idle).
 var IdleSources = []string{"auto", "wayland", "swayidle", "none"}
@@ -215,6 +247,7 @@ func (c Config) PipewireArgv() []string {
 func Default() Config {
 	return Config{
 		HTTPAddr:          "127.0.0.1:47321",
+		Compositor:        "auto",
 		IdleSource:        "auto",
 		IdleTimeout:       Duration{120 * time.Second},
 		HeartbeatInterval: Duration{60 * time.Second},
@@ -233,6 +266,7 @@ func Default() Config {
 			{"alacritty", "--working-directory", "{dir}"},
 			{"alacritty", "--working-directory", "{dir}", "-e", "sudo", "-iu", "{ai_user}", "--", "sh", "-c", `cd '{dir}' && exec "$SHELL" -l`},
 		}},
+		Tasks: Tasks{FinishOnDone: true},
 		Nudges: Nudges{Enabled: true, AwayMin: Duration{5 * time.Minute}, AwayMax: Duration{time.Hour}, LockMin: Duration{time.Minute},
 			DayStart: Clock{8 * time.Hour}, DayEnd: Clock{17 * time.Hour}, Gap: Duration{45 * time.Minute},
 			Midday: Clock{13 * time.Hour}, CheckLong: Duration{2 * time.Hour}, CheckUntasked: Duration{20 * time.Minute},
@@ -271,6 +305,8 @@ func (c Config) Validate() error {
 		return errors.New("dead_gap must be at least twice heartbeat_interval")
 	case c.RetentionDays < 1:
 		return errors.New("retention_days must be at least 1")
+	case !slices.Contains(Compositors, c.Compositor):
+		return fmt.Errorf("compositor must be one of %v, got %q", Compositors, c.Compositor)
 	case !slices.Contains(IdleSources, c.IdleSource):
 		return fmt.Errorf("idle_source must be one of %v, got %q", IdleSources, c.IdleSource)
 	}
@@ -280,6 +316,9 @@ func (c Config) Validate() error {
 		}
 	}
 	if err := c.Jira.validate(); err != nil {
+		return err
+	}
+	if err := c.Tasks.validate(); err != nil {
 		return err
 	}
 	if err := c.Nudges.validate(); err != nil {

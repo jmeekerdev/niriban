@@ -1,4 +1,4 @@
-package niri
+package wm
 
 import (
 	"context"
@@ -10,14 +10,14 @@ import (
 	"github.com/jmeekerdev/niriban/internal/retry"
 )
 
-// Collector turns Niri's event stream into niriban events, reconnecting when Niri restarts.
+// Collector turns a compositor's event stream into niriban events, reconnecting when it restarts.
 type Collector struct {
-	Socket   string
-	Debounce time.Duration
-	Log      *slog.Logger
-	UIDOf    func(pid int) int
-	Now      func() time.Time
-	OnState  func(*Tracker) // called after each event once windows are known; must not block
+	Compositor Compositor
+	Debounce   time.Duration
+	Log        *slog.Logger
+	UIDOf      func(pid int) int
+	Now        func() time.Time
+	OnState    func(*Tracker) // called after each event once windows are known; must not block
 }
 
 // Run streams events into out until ctx ends.
@@ -28,27 +28,31 @@ func (c *Collector) Run(ctx context.Context, out chan<- event.Event) {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	retry.Loop(ctx, c.Log, "niri event stream", func(ctx context.Context) error { return c.session(ctx, out) })
+	retry.Loop(ctx, c.Log, c.Compositor.Name()+" event stream", func(ctx context.Context) error { return c.session(ctx, out) })
 }
 
 func (c *Collector) session(ctx context.Context, out chan<- event.Event) error {
-	s, err := OpenStream(ctx, c.Socket)
+	s, err := c.Compositor.Events(ctx)
 	if err != nil {
 		return err
 	}
 	defer s.Close()
 	go func() { <-ctx.Done(); s.Close() }()
 
-	lines := make(chan []byte)
+	updates := make(chan Update)
 	errc := make(chan error, 1)
 	go func() {
 		for {
-			b, err := s.Next()
+			u, err := s.Next()
 			if err != nil {
 				errc <- err
 				return
 			}
-			lines <- append([]byte(nil), b...)
+			select {
+			case updates <- u:
+			case <-ctx.Done():
+				return
+			}
 		}
 	}()
 
@@ -62,10 +66,10 @@ func (c *Collector) session(ctx context.Context, out chan<- event.Event) error {
 			return nil
 		case err := <-errc:
 			return err
-		case line := <-lines:
-			changes, err := tr.Apply(line)
+		case u := <-updates:
+			changes, err := u(tr)
 			if err != nil {
-				c.Log.Debug("skipping niri event", "err", err)
+				c.Log.Debug("skipping compositor event", "err", err)
 				continue
 			}
 			for _, ch := range changes {
@@ -91,8 +95,11 @@ func (c *Collector) session(ctx context.Context, out chan<- event.Event) error {
 	}
 }
 
+// Source names the events a Collector records; older stores also hold "niri" ones.
+const Source = "wm"
+
 func (c *Collector) focusEvent(f *Focus) event.Event {
-	e := event.Event{TS: c.Now(), Source: "niri", UID: event.UnknownUID}
+	e := event.Event{TS: c.Now(), Source: Source, UID: event.UnknownUID}
 	if f == nil || f.Empty {
 		e.Kind = "unfocus"
 		e.Data = map[string]any{}
@@ -112,20 +119,20 @@ func (c *Collector) focusEvent(f *Focus) event.Event {
 
 func (c *Collector) lifecycleEvent(ch Change) event.Event {
 	w := ch.Window
-	e := event.Event{TS: c.Now(), Source: "niri", UID: event.UnknownUID, Data: map[string]any{"window_id": w.ID}}
+	e := event.Event{TS: c.Now(), Source: Source, UID: event.UnknownUID, Data: map[string]any{"window_id": w.ID}}
 	if ch.Kind == Closed {
 		e.Kind = "window_close"
 		return e
 	}
 	e.Kind = "window_open"
-	e.Data["app_id"] = deref(w.AppID)
-	e.Data["title"] = deref(w.Title)
-	if w.PID != nil {
-		e.Data["pid"] = *w.PID
-		e.UID = c.UIDOf(*w.PID)
+	e.Data["app_id"] = w.AppID
+	e.Data["title"] = w.Title
+	if w.PID != 0 {
+		e.Data["pid"] = w.PID
+		e.UID = c.UIDOf(w.PID)
 	}
-	if w.WorkspaceID != nil {
-		e.Data["workspace_id"] = *w.WorkspaceID
+	if w.WorkspaceID != 0 {
+		e.Data["workspace_id"] = w.WorkspaceID
 	}
 	return e
 }

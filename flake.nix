@@ -47,6 +47,11 @@
             quickshell sway grim dbus ];
           env.CGO_ENABLED = "0";
         };
+        # scripts/wm-live-test.sh: real sway, niri and Hyprland (the last two nested in headless mutter) for live tests.
+        live = pkgs.mkShell {
+          packages = with pkgs; [ go sway niri hyprland mutter foot dbus ];
+          env = { CGO_ENABLED = "0"; NIRIBAN_MESA = "${pkgs.mesa}"; NIRIBAN_DBUS = "${pkgs.dbus}"; };
+        };
       });
 
       nixosModules.default = import ./nix/nixos-module.nix;

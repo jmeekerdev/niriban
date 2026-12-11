@@ -17,17 +17,17 @@ import (
 	"github.com/jmeekerdev/niriban/internal/attrib"
 	"github.com/jmeekerdev/niriban/internal/collect/idle"
 	"github.com/jmeekerdev/niriban/internal/collect/logind"
-	"github.com/jmeekerdev/niriban/internal/collect/niri"
 	"github.com/jmeekerdev/niriban/internal/collect/pipewire"
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/event"
 	"github.com/jmeekerdev/niriban/internal/ingest"
-	"github.com/jmeekerdev/niriban/internal/jira"
 	"github.com/jmeekerdev/niriban/internal/live"
-	"github.com/jmeekerdev/niriban/internal/niriws"
 	"github.com/jmeekerdev/niriban/internal/remind"
 	"github.com/jmeekerdev/niriban/internal/store"
+	"github.com/jmeekerdev/niriban/internal/tasks"
+	"github.com/jmeekerdev/niriban/internal/ticketws"
 	"github.com/jmeekerdev/niriban/internal/web"
+	"github.com/jmeekerdev/niriban/internal/wm"
 )
 
 // Daemon is the niriban service.
@@ -35,10 +35,10 @@ type Daemon struct {
 	Paths         config.Paths
 	Config        config.Config
 	Log           *slog.Logger
-	Self          string // path of the running binary, used for swayidle callbacks
-	NiriSocket    string // empty disables the Niri collector
-	WaylandSocket string // compositor socket for input-idle detection
-	LogindAddress string // D-Bus address for lock/suspend; empty means the system bus
+	Self          string        // path of the running binary, used for swayidle callbacks
+	Compositor    wm.Compositor // nil records no windows
+	WaylandSocket string        // compositor socket for input-idle detection
+	LogindAddress string        // D-Bus address for lock/suspend; empty means the system bus
 	DisableHTTP   bool
 }
 
@@ -126,14 +126,14 @@ func (d *Daemon) Run(ctx context.Context) error {
 			}
 		})
 	}
-	if d.NiriSocket != "" {
-		c := &niri.Collector{Socket: d.NiriSocket, Debounce: d.Config.TitleDebounce.Duration, Log: d.Log}
-		if d.Config.Jira.RemoveEmptyWorkspaces {
+	if d.Compositor != nil {
+		c := &wm.Collector{Compositor: d.Compositor, Debounce: d.Config.TitleDebounce.Duration, Log: d.Log}
+		if d.Config.Jira.RemoveEmptyWorkspaces && d.Compositor.KeepsEmptyNamed() {
 			c.OnState = d.tidyWorkspaces()
 		}
 		spawn(func() { c.Run(ctx, events) })
 	} else {
-		d.Log.Warn("NIRI_SOCKET not set; window focus will not be recorded")
+		d.Log.Warn("no compositor; window focus will not be recorded")
 	}
 	pw := &pipewire.Collector{Command: d.Config.PipewireArgv(), Log: d.Log}
 	spawn(func() { pw.Run(ctx, events) })
@@ -186,14 +186,13 @@ func (d *Daemon) watchReminders(ctx context.Context, e *remind.Engine, refresh f
 	}
 }
 
-// tidyWorkspaces drops the name of a ticket workspace once its last window closes, so Niri removes it.
-func (d *Daemon) tidyWorkspaces() func(*niri.Tracker) {
-	var td niriws.Tidier
-	req := niriws.SocketAt(d.NiriSocket)
-	return func(tr *niri.Tracker) {
+// tidyWorkspaces drops the name of a ticket workspace once its last window closes, so the compositor removes it.
+func (d *Daemon) tidyWorkspaces() func(*wm.Tracker) {
+	var td ticketws.Tidier
+	return func(tr *wm.Tracker) {
 		for _, name := range td.Emptied(tr.Workspaces(), tr.WindowsOn) {
-			go func() { // off the event loop: a request waits for Niri's reply
-				if err := niriws.Close(req, name); err != nil {
+			go func() { // off the event loop: a request waits for the compositor's reply
+				if err := ticketws.Close(d.Compositor, name); err != nil {
 					d.Log.Warn("could not remove empty workspace", "name", name, "err", err)
 					return
 				}
@@ -258,9 +257,7 @@ func (d *Daemon) webServer(st *store.Store, hub *live.Hub, opt *attrib.Options, 
 		MinReport: time.Duration(d.Config.MinReportMinutes) * time.Minute,
 		Emit:      func(w event.Wire) error { return in.Accept(ingest.UserPolicy, w, os.Getuid()) },
 		Open:      d.openTicket}
-	if d.Config.Jira.Enabled() {
-		ui.Jira, ui.FinishTickets = jiraSource{d.Config.Jira}, d.Config.Jira.FinishOnDone
-	}
+	ui.Tasks = tasks.FromConfig(d.Config)
 	return ui
 }
 
@@ -278,31 +275,6 @@ func (d *Daemon) openTicket(key, template string) {
 	}()
 }
 
-// jiraSource reads the API token on each fetch, so fixing the token file needs no restart.
-type jiraSource struct{ cfg config.Jira }
-
-func (j jiraSource) Mine() ([]jira.Issue, error) {
-	c, err := j.client()
-	if err != nil {
-		return nil, err
-	}
-	return c.Mine()
-}
-
-func (j jiraSource) Finish(key string) (string, error) {
-	c, err := j.client()
-	if err != nil {
-		return "", err
-	}
-	return c.Finish(key)
-}
-
-func (j jiraSource) client() (*jira.Client, error) {
-	tok, err := j.cfg.Token()
-	return jira.New(j.cfg.URL, j.cfg.Email, tok), err
-}
-
-func (j jiraSource) Browse(key string) string { return jira.New(j.cfg.URL, "", "").Browse(key) }
 
 const (
 	batchMax   = 256

@@ -14,7 +14,7 @@ import (
 
 type focus struct {
 	appID, title string
-	workspace    string // niri workspace name; a ticket key credits everything on it
+	workspace    string // workspace name; a ticket key credits everything on it
 	empty        bool   // no window focused: only the workspace is known
 	window, pid  int64
 	uid          int
@@ -59,7 +59,7 @@ type world struct {
 	tabs       map[int64]*tab
 	active     map[int64]int64 // browser window → active tab
 	browserWin int64
-	shown      map[int64]int64 // niri window → browser window it last matched, for when tab titles change first
+	shown      map[int64]int64 // compositor window → browser window it last matched, for when tab titles change first
 	shells     map[int64]*proc
 	claude     map[string]*proc
 	recording  map[string]bool // apps PipeWire shows capturing mic or camera
@@ -73,9 +73,9 @@ func newWorld(opt *Options) *world {
 func (w *world) apply(e event.Event) {
 	d := e.Data
 	switch e.Source + "." + e.Kind {
-	case "niri.focus":
+	case "wm.focus", "niri.focus": // "niri" before compositors were pluggable
 		w.focus = &focus{appID: str(d, "app_id"), title: str(d, "title"), workspace: str(d, "workspace_name"), window: num(d, "window_id"), pid: num(d, "pid"), uid: e.UID}
-	case "niri.unfocus":
+	case "wm.unfocus", "niri.unfocus":
 		w.focus = nil
 		if ws := str(d, "workspace_name"); ticketWorkspace(ws) != "" {
 			w.focus = &focus{workspace: ws, empty: true, uid: e.UID}

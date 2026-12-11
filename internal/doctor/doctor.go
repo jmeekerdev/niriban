@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/jmeekerdev/niriban/internal/remind"
+	"github.com/jmeekerdev/niriban/internal/tasks"
 	"io"
 	"net"
 	"net/http"
@@ -17,9 +18,9 @@ import (
 
 	"github.com/jmeekerdev/niriban/internal/collect/idle"
 	"github.com/jmeekerdev/niriban/internal/collect/logind"
-	"github.com/jmeekerdev/niriban/internal/collect/niri"
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/store"
+	"github.com/jmeekerdev/niriban/internal/wm"
 )
 
 // Level is a check outcome.
@@ -42,7 +43,8 @@ type Result struct {
 type Env struct {
 	Paths         config.Paths
 	Config        config.Config
-	NiriSocket    string
+	Compositor    wm.Compositor // nil when none was found or compositor = none
+	CompositorErr error         // why none was found
 	WaylandSocket string
 	LogindAddress string // D-Bus address; empty means the system bus
 	Now           time.Time
@@ -54,7 +56,7 @@ func Run(ctx context.Context, env Env) []Result {
 	add := func(l Level, name, format string, args ...any) {
 		out = append(out, Result{l, name, fmt.Sprintf(format, args...)})
 	}
-	checkNiri(ctx, env, add)
+	checkCompositor(ctx, env, add)
 	checkIdle(ctx, env, add)
 	checkLogind(ctx, env, add)
 	checkPipewire(env, add)
@@ -63,6 +65,7 @@ func Run(ctx context.Context, env Env) []Result {
 	checkShared(env, add)
 	checkStore(ctx, env, add)
 	checkJira(env, add)
+	checkTasks(env, add)
 	checkTemplates(env, add)
 	checkReminders(env, add)
 	return out
@@ -70,19 +73,22 @@ func Run(ctx context.Context, env Env) []Result {
 
 type adder func(l Level, name, format string, args ...any)
 
-func checkNiri(ctx context.Context, env Env, add adder) {
-	if env.NiriSocket == "" {
-		add(Fail, "niri", "NIRI_SOCKET is not set (is niri's environment imported into the systemd user session?)")
+func checkCompositor(ctx context.Context, env Env, add adder) {
+	c := env.Compositor
+	switch {
+	case c == nil && env.CompositorErr != nil:
+		add(Fail, "compositor", "%v", env.CompositorErr)
+		return
+	case c == nil:
+		add(Warn, "compositor", "disabled (compositor = none)")
 		return
 	}
-	var v struct {
-		Version string `json:"Version"`
-	}
-	if err := niri.Request(ctx, env.NiriSocket, "Version", &v); err != nil {
-		add(Fail, "niri", "cannot query %s: %v", env.NiriSocket, err)
+	v, err := c.Version(ctx)
+	if err != nil {
+		add(Fail, "compositor", "cannot query %s: %v", c.Name(), err)
 		return
 	}
-	add(OK, "niri", "niri %s", v.Version)
+	add(OK, "compositor", "%s %s", c.Name(), v)
 }
 
 func checkIdle(ctx context.Context, env Env, add adder) {
@@ -127,6 +133,18 @@ func checkJira(env Env, add adder) {
 		return
 	}
 	add(OK, "jira", "%s as %s", j.URL, j.Email)
+}
+
+// checkTasks reads each local task file the board lists items from.
+func checkTasks(env Env, add adder) {
+	for _, p := range env.Config.Tasks.Paths() {
+		items, err := tasks.NewFile(p, false, nil).Mine()
+		if err != nil {
+			add(Fail, "tasks", "%v", err)
+			continue
+		}
+		add(OK, "tasks", "%s: %d open", p, len(items))
+	}
 }
 
 // checkTemplates names template files `jira open` would skip; good templates need no line.
@@ -246,7 +264,7 @@ func checkStore(ctx context.Context, env Env, add adder) {
 		}
 		add(level, "last seen", "%-8s uid %-6d %s ago", s.Source, s.UID, age)
 	}
-	for _, src := range []string{"niri", "idle", "shell", "browser", "claude"} {
+	for _, src := range []string{"wm", "idle", "shell", "browser", "claude"} {
 		if !got[src] {
 			add(Warn, "last seen", "%-8s never", src)
 		}

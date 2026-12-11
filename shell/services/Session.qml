@@ -35,7 +35,7 @@ Singleton {
         afterLock.command = ["systemctl", "suspend"];
         afterLock.restart();
     }
-    function logout() { Niri.quit(); }
+    function logout() { Wm.quit(); }
     function reboot() { Quickshell.execDetached(["systemctl", "reboot"]); }
     function poweroff() { Quickshell.execDetached(["systemctl", "poweroff"]); }
     function restartShell() { Quickshell.reload(true); }

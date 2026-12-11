@@ -11,7 +11,7 @@ import qs.modules.overlays
 import qs.modules.lock
 import qs.modules.polkit
 
-// niriban shell: a Quickshell desktop shell for Niri built around niriban's live work tracking.
+// niriban shell: a Quickshell desktop shell for niri, sway and Hyprland built around niriban's live work tracking.
 ShellRoot {
     Variants {
         model: Ui.screens

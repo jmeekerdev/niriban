@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,22 +16,26 @@ import (
 	"github.com/jmeekerdev/niriban/internal/attrib"
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/event"
-	"github.com/jmeekerdev/niriban/internal/jira"
 	"github.com/jmeekerdev/niriban/internal/live"
 	"github.com/jmeekerdev/niriban/internal/store"
+	"github.com/jmeekerdev/niriban/internal/tasks"
 )
 
 const addr = "127.0.0.1:47321"
 
 type fakeJira struct {
-	issues    []jira.Issue
+	issues    []tasks.Item
 	err       error
 	calls     int
 	finished  []string
 	finishErr error
+	finishes  bool
 }
 
-func (f *fakeJira) Mine() ([]jira.Issue, error) { f.calls++; return f.issues, f.err }
+func (f *fakeJira) Name() string                { return "Jira" }
+func (f *fakeJira) Mine() ([]tasks.Item, error) { f.calls++; return f.issues, f.err }
+func (f *fakeJira) Owns(key string) bool        { return !tasks.IsLocal(key) }
+func (f *fakeJira) Finishes() bool              { return f.finishes }
 func (f *fakeJira) Browse(key string) string    { return "https://jira.test/browse/" + key }
 func (f *fakeJira) Finish(key string) (string, error) {
 	f.finished = append(f.finished, key)
@@ -57,12 +62,13 @@ func newRig(t *testing.T) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &rig{jira: &fakeJira{issues: []jira.Issue{{Key: "OPS-1", Summary: "Fix it", Status: "To Do"}}},
+	r := &rig{jira: &fakeJira{issues: []tasks.Item{{Key: "OPS-1", Summary: "Fix it", Status: "To Do"}}, finishes: true},
 		now: time.Date(2027, 1, 4, 10, 0, 0, 0, time.Local)}
-	r.srv = &Server{Store: st, Hub: live.NewHub(), Opt: opt, Jira: r.jira, FinishTickets: true, Token: "secret", Addr: addr,
-		Now:  func() time.Time { return r.now },
-		Open: func(key, tpl string) { r.opened = append(r.opened, strings.TrimSpace(key+" "+tpl)) },
-		Emit: func(w event.Wire) error { r.sent = append(r.sent, w); return nil }}
+	r.srv = &Server{Store: st, Hub: live.NewHub(), Opt: opt, Token: "secret", Addr: addr,
+		Tasks: tasks.Sources{tasks.Cache(r.jira, 2*time.Minute, func() time.Time { return r.now })},
+		Now:   func() time.Time { return r.now },
+		Open:  func(key, tpl string) { r.opened = append(r.opened, strings.TrimSpace(key+" "+tpl)) },
+		Emit:  func(w event.Wire) error { r.sent = append(r.sent, w); return nil }}
 	r.h = r.srv.Handler()
 	return r
 }
@@ -148,7 +154,7 @@ func TestBoardListsJiraAndCachesIt(t *testing.T) {
 	if code := r.do(t, "GET", "/api/board", "", &b); code != 200 {
 		t.Fatalf("board: %d", code)
 	}
-	if b.Day != "2027-01-04" || !b.Jira.Enabled || !b.Jira.Finish || len(b.Issues) != 1 || b.Issues[0].URL == "" {
+	if b.Day != "2027-01-04" || len(b.Sources) != 1 || !b.Sources[0].Finish || len(b.Issues) != 1 || b.Issues[0].URL == "" || b.Issues[0].Source != "Jira" {
 		t.Fatalf("board: %+v", b)
 	}
 	r.do(t, "GET", "/api/board", "", &b)
@@ -161,7 +167,7 @@ func TestBoardListsJiraAndCachesIt(t *testing.T) {
 	}
 	r.jira.err = errors.New("jira: 401 nope")
 	r.do(t, "GET", "/api/board?refresh=1", "", &b)
-	if b.Jira.Error != "jira: 401 nope" || len(b.Issues) != 1 {
+	if b.Sources[0].Error != "jira: 401 nope" || len(b.Issues) != 1 {
 		t.Fatalf("a failed refresh keeps the last list: %+v", b)
 	}
 }
@@ -357,12 +363,50 @@ func TestDoneTicketKeepsLocalDoneWhenJiraFails(t *testing.T) {
 
 func TestDoneStaysLocalWhenFinishingIsOff(t *testing.T) {
 	r := newRig(t)
-	r.srv.FinishTickets = false
+	r.jira.finishes = false
 	var b Board
 	r.do(t, "POST", "/api/plan", `{"key":"OPS-1","title":"Fix it","pos":0}`, &b)
 	r.do(t, "POST", "/api/tasks/"+itoa(b.Tasks[0].ID)+"/done", "", &b)
 	if len(r.jira.finished) != 0 || b.Notice != nil || b.Tasks[0].Done == nil {
 		t.Fatalf("finished %v notice %+v", r.jira.finished, b.Notice)
+	}
+}
+
+func TestBoardWithoutSourcesListsNothing(t *testing.T) {
+	r := newRig(t)
+	r.srv.Tasks = nil
+	var b Board
+	r.do(t, "GET", "/api/board", "", &b)
+	if b.Sources == nil || len(b.Sources) != 0 || b.Issues == nil || len(b.Issues) != 0 {
+		t.Fatalf("board %+v", b)
+	}
+}
+
+func TestLocalItemStartsATimerAndDoneChecksItOff(t *testing.T) {
+	r := newRig(t)
+	path := filepath.Join(t.TempDir(), "todo.md")
+	os.WriteFile(path, []byte("# Home\n- [ ] Fix the gutter\n"), 0o600)
+	r.srv.Tasks = append(tasks.Sources{tasks.NewFile(path, true, nil)}, r.srv.Tasks...)
+	var b Board
+	r.do(t, "GET", "/api/board", "", &b)
+	if len(b.Issues) != 2 || b.Issues[0].Key != "#fix-the-gutter" || b.Issues[0].Source != "todo.md" || b.Issues[0].URL != "" {
+		t.Fatalf("issues %+v", b.Issues)
+	}
+	r.do(t, "POST", "/api/plan", `{"key":"#fix-the-gutter","title":"Fix the gutter","pos":0}`, &b)
+	id := itoa(b.Tasks[0].ID)
+	if b.Tasks[0].Key != "#fix-the-gutter" || b.Tasks[0].Source != "todo.md" {
+		t.Fatalf("task %+v", b.Tasks[0])
+	}
+	r.do(t, "POST", "/api/tasks/"+id+"/start", "", &b)
+	if len(r.opened) != 0 || len(r.sent) != 1 || r.sent[0].Data["task"] != "#fix-the-gutter" || r.sent[0].Data["label"] != "Fix the gutter" {
+		t.Fatalf("opened %v sent %+v", r.opened, r.sent)
+	}
+	r.do(t, "POST", "/api/tasks/"+id+"/done", "", &b)
+	if got, _ := os.ReadFile(path); string(got) != "# Home\n- [x] Fix the gutter\n" || b.Notice == nil || b.Notice.Text != "#fix-the-gutter checked off in todo.md" {
+		t.Fatalf("file %q notice %+v", got, b.Notice)
+	}
+	if len(r.jira.finished) != 0 || len(b.Issues) != 1 {
+		t.Fatalf("finished %v issues %+v", r.jira.finished, b.Issues)
 	}
 }
 

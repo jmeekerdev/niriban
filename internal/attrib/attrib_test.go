@@ -538,3 +538,18 @@ func TestEmptyTicketWorkspaceCreditsItsTicket(t *testing.T) {
 		"09:05:00-09:10:00 Workspace OPS-12 [OPS-12]",
 	)
 }
+
+// Window events are recorded as "wm" now; older days in the store still hold "niri" ones.
+func TestWindowEventsFromAnyCompositor(t *testing.T) {
+	evs := log("09:00:00", "09:15:00",
+		ev("09:00:00", "wm", "focus", kv{"app_id": "foot", "title": "zsh", "pid": 100}),
+		ev("09:05:00", "wm", "unfocus", kv{"workspace_name": "OPS-12"}),
+		terminal("09:10:00"),
+	)
+	got := Build(evs, at("09:00:00"), at("09:15:00"), opts(t, nil))
+	check(t, got,
+		"09:00:00-09:05:00 Terminal ?",
+		"09:05:00-09:10:00 Workspace OPS-12 [OPS-12]",
+		"09:10:00-09:15:00 Terminal ?",
+	)
+}

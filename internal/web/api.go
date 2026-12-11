@@ -12,21 +12,21 @@ import (
 	"time"
 
 	"github.com/jmeekerdev/niriban/internal/event"
-	"github.com/jmeekerdev/niriban/internal/jira"
 	"github.com/jmeekerdev/niriban/internal/live"
 	"github.com/jmeekerdev/niriban/internal/nudge"
 	"github.com/jmeekerdev/niriban/internal/report"
 	"github.com/jmeekerdev/niriban/internal/store"
+	"github.com/jmeekerdev/niriban/internal/tasks"
 )
 
 // Board is everything the board view draws; time spent comes separately, from the state stream.
 type Board struct {
-	Day    string       `json:"day"`
-	Jira   JiraStatus   `json:"jira"`
-	Tasks  []Task       `json:"tasks"`
-	Plan   []PlanItem   `json:"plan"`
-	Issues []jira.Issue `json:"issues"` // open tickets assigned to me
-	Notice *Notice      `json:"notice,omitempty"`
+	Day     string         `json:"day"`
+	Sources []tasks.Status `json:"sources"`
+	Tasks   []Task         `json:"tasks"`
+	Plan    []PlanItem     `json:"plan"`
+	Issues  []tasks.Item   `json:"issues"` // open items from every source
+	Notice  *Notice        `json:"notice,omitempty"`
 }
 
 // Notice reports what an action did outside niriban, such as a Jira transition.
@@ -35,18 +35,13 @@ type Notice struct {
 	Error bool   `json:"error,omitempty"`
 }
 
-type JiraStatus struct {
-	Enabled bool   `json:"enabled"`
-	Finish  bool   `json:"finish"` // Done moves a ticket to Done in Jira
-	Error   string `json:"error,omitempty"`
-}
-
 type Task struct {
-	ID    int64      `json:"id"`
-	Key   string     `json:"key,omitempty"`
-	Title string     `json:"title"`
-	URL   string     `json:"url,omitempty"`
-	Done  *time.Time `json:"done"`
+	ID     int64      `json:"id"`
+	Key    string     `json:"key,omitempty"`
+	Source string     `json:"source,omitempty"` // the source that owns Key, if any still does
+	Title  string     `json:"title"`
+	URL    string     `json:"url,omitempty"`
+	Done   *time.Time `json:"done"`
 }
 
 type PlanItem struct {
@@ -61,8 +56,6 @@ type Day struct {
 	Segments []report.TimelineSegment `json:"segments"`
 	live.Today
 }
-
-const jiraTTL = 2 * time.Minute
 
 func (s *Server) today() (time.Time, string) {
 	now := s.Now()
@@ -91,7 +84,7 @@ func (s *Server) board(ctx context.Context, refresh bool) (Board, error) {
 	if err := s.Store.CarryOver(ctx, day); err != nil {
 		return Board{}, err
 	}
-	tasks, err := s.Store.Tasks(ctx, mid)
+	list, err := s.Store.Tasks(ctx, mid)
 	if err != nil {
 		return Board{}, err
 	}
@@ -100,12 +93,12 @@ func (s *Server) board(ctx context.Context, refresh bool) (Board, error) {
 		return Board{}, err
 	}
 	b := Board{Day: day, Tasks: []Task{}, Plan: []PlanItem{}}
-	b.Jira, b.Issues = s.mine(refresh)
-	for _, t := range tasks {
-		out := Task{ID: t.ID, Key: t.Key, Title: t.Title}
-		if t.Key != "" && s.Jira != nil {
-			out.URL = s.Jira.Browse(t.Key)
-		}
+	if refresh {
+		s.Tasks.Refresh()
+	}
+	b.Issues, b.Sources = s.Tasks.Mine()
+	for _, t := range list {
+		out := Task{ID: t.ID, Key: t.Key, Title: t.Title, Source: s.Tasks.SourceOf(t.Key), URL: s.Tasks.Browse(t.Key)}
 		if !t.Done.IsZero() {
 			out.Done = &t.Done
 		}
@@ -115,30 +108,6 @@ func (s *Server) board(ctx context.Context, refresh bool) (Board, error) {
 		b.Plan = append(b.Plan, PlanItem{ID: p.TaskID, Started: !p.Started.IsZero(), Deferrals: p.Deferrals})
 	}
 	return b, nil
-}
-
-// mine returns my open tickets, fetched at most every jiraTTL unless refresh; a failure keeps the last list.
-func (s *Server) mine(refresh bool) (JiraStatus, []jira.Issue) {
-	if s.Jira == nil {
-		return JiraStatus{}, []jira.Issue{}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if refresh || s.fetched.IsZero() || s.Now().Sub(s.fetched) > jiraTTL {
-		issues, err := s.Jira.Mine()
-		s.fetched, s.jiraErr = s.Now(), ""
-		if err != nil {
-			s.jiraErr = err.Error()
-		} else {
-			for i := range issues {
-				if issues[i].URL == "" {
-					issues[i].URL = s.Jira.Browse(issues[i].Key)
-				}
-			}
-			s.issues = issues
-		}
-	}
-	return JiraStatus{Enabled: true, Finish: s.FinishTickets, Error: s.jiraErr}, append([]jira.Issue{}, s.issues...)
 }
 
 func (s *Server) addTask(w http.ResponseWriter, r *http.Request) {
@@ -174,7 +143,11 @@ func (s *Server) planTask(w http.ResponseWriter, r *http.Request) {
 	}
 	id := in.ID
 	if in.Key != "" {
-		t, err := s.Store.AddTask(r.Context(), strings.ToUpper(in.Key), cmpOr(strings.TrimSpace(in.Title), in.Key), s.Now())
+		key := in.Key
+		if !tasks.IsLocal(key) {
+			key = strings.ToUpper(key)
+		}
+		t, err := s.Store.AddTask(r.Context(), key, cmpOr(strings.TrimSpace(in.Title), key), s.Now())
 		if err != nil {
 			fail(w, err)
 			return
@@ -259,22 +232,21 @@ func (s *Server) taskAction(w http.ResponseWriter, r *http.Request) {
 	s.replyBoard(w, r, false, n)
 }
 
-// finish moves a ticket to Done in Jira and off the cached backlog; nil when there's nothing to do.
+// finish marks a task done at the source that owns it; nil when there's nothing to do.
 func (s *Server) finish(key string) *Notice {
-	if key == "" || s.Jira == nil || !s.FinishTickets {
+	source, status, err := s.Tasks.Finish(key)
+	switch {
+	case source == "":
 		return nil
+	case err != nil:
+		return &Notice{Text: key + " is still open in " + source + ": " + strings.TrimPrefix(err.Error(), "jira: "), Error: true}
+	case tasks.IsLocal(key):
+		return &Notice{Text: key + " checked off in " + source}
 	}
-	status, err := s.Jira.Finish(key)
-	if err != nil {
-		return &Notice{Text: key + " is still open in Jira: " + strings.TrimPrefix(err.Error(), "jira: "), Error: true}
-	}
-	s.mu.Lock()
-	s.issues = slices.DeleteFunc(s.issues, func(i jira.Issue) bool { return i.Key == key })
-	s.mu.Unlock()
-	return &Notice{Text: key + " moved to " + status + " in Jira"}
+	return &Notice{Text: key + " moved to " + status + " in " + source}
 }
 
-// start opens a ticket's workspace (its lane credits the time) or starts a timer on an ad-hoc task.
+// start opens a ticket's workspace (its lane credits the time), or starts a timer on other tasks.
 func (s *Server) start(r *http.Request, day string, t store.Task) error {
 	if err := s.Store.Reopen(r.Context(), t.ID); err != nil {
 		return err
@@ -282,11 +254,11 @@ func (s *Server) start(r *http.Request, day string, t store.Task) error {
 	if err := s.Store.Start(r.Context(), day, t.ID, s.Now()); err != nil {
 		return err
 	}
-	if t.Key != "" {
+	if t.Key != "" && !tasks.IsLocal(t.Key) {
 		s.Open(t.Key, "")
 		return nil
 	}
-	return s.Emit(event.Wire{Source: "manual", Kind: "start", Data: map[string]any{"label": t.Title, "task": "", "meeting": false}})
+	return s.Emit(event.Wire{Source: "manual", Kind: "start", Data: map[string]any{"label": t.Title, "task": t.Key, "meeting": false}})
 }
 
 // inPlan appends a task to the day's plan unless it is already there.

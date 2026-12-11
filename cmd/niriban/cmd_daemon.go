@@ -12,6 +12,7 @@ import (
 	"github.com/jmeekerdev/niriban/internal/collect/idle"
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/daemon"
+	"github.com/jmeekerdev/niriban/internal/wm/detect"
 )
 
 func runDaemon(args []string) error {
@@ -39,7 +40,11 @@ func runDaemon(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	d := &daemon.Daemon{Paths: paths, Config: cfg, Log: log, Self: self, NiriSocket: os.Getenv("NIRI_SOCKET"),
+	comp, err := detect.Find(cfg.Compositor, os.Getenv)
+	if err != nil {
+		log.Warn("window focus will not be recorded", "err", err)
+	}
+	d := &daemon.Daemon{Paths: paths, Config: cfg, Log: log, Self: self, Compositor: comp,
 		WaylandSocket: idle.SocketPath()}
 	return d.Run(ctx)
 }

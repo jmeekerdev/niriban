@@ -16,7 +16,7 @@ Singleton {
     property string popupScreen: ""
 
     readonly property var focusedScreen: {
-        const name = Niri.focusedOutput;
+        const name = Wm.focusedOutput;
         return Quickshell.screens.find(s => s.name === name) ?? Quickshell.screens[0] ?? null;
     }
 

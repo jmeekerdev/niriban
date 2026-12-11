@@ -21,7 +21,7 @@ buildGoModule {
   '';
 
   meta = {
-    description = "Local-first work tracker for the Niri compositor";
+    description = "Local-first work tracker for niri, sway and Hyprland";
     mainProgram = "niriban";
     license = lib.licenses.mit;
     platforms = lib.platforms.linux;

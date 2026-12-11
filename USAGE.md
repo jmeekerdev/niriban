@@ -1,12 +1,13 @@
 # Using niriban
 
 How niriban decides where your time went, how to correct it, and everything built on top:
-Jira, the web UI, reminders, prompts and the live state stream. For setup, see
+Jira and task files, the web UI, reminders, prompts and the live state stream. For setup, see
 [INSTALL.md](INSTALL.md); for the desktop shell, [shell/README.md](shell/README.md).
 
 - [Where the time went](#where-the-time-went)
 - [Correcting time](#correcting-time)
 - [Jira](#jira): [workspace templates](#workspace-templates), [worklogs](#worklogs)
+- [Task files](#task-files)
 - [Web UI](#web-ui)
 - [Goal and reminders](#goal-and-reminders)
 - [Prompts](#prompts)
@@ -20,7 +21,7 @@ Jira, the web UI, reminders, prompts and the live state stream. For setup, see
 niriban today                 # by context and by task (-date YYYY-MM-DD|yesterday)
 niriban timeline              # the same as ordered segments; runs shorter than -brief (1m) fold together
 niriban timeline -json        # every segment, unfolded
-niriban events --since 10m    # the raw events behind them (-source niri|idle|shell|browser|claude|…)
+niriban events --since 10m    # the raw events behind them (-source wm|idle|shell|browser|claude|…)
 ```
 
 niriban credits the window you have focused, labelled from what it knows about it:
@@ -84,12 +85,15 @@ niriban jira mine                      # your open tickets
 niriban jira search backup jobs        # open tickets not assigned to you; a key like OPS-7 finds that one
 niriban jira create Rotate the keys    # a new ticket in default_project (-project to override), assigned to you
 niriban jira open OPS-12               # the ticket's workspace (see below)
-niriban jira close OPS-12              # unname it; Niri removes it once its windows are gone
+niriban jira close OPS-12              # drop the ticket name from its workspace
 ```
 
-Niri keeps a named workspace even when it's empty. So when the last window on a ticket's
-workspace closes (or moves away), the daemon removes the name, and Niri drops the workspace
-once you leave it. A new ticket workspace is left alone until its first window opens. Only
+On niri, a ticket workspace is one of the focused monitor's empty workspaces, given the ticket's
+name; on sway and Hyprland it is a new workspace of that name. niri keeps a named workspace even
+when it's empty, so there, when the last window on a ticket's workspace closes (or moves away), the
+daemon removes the name and niri drops the workspace once you leave it. sway and Hyprland drop
+empty workspaces by themselves, and `jira close` renames one that still has windows to the lowest
+free number. A new ticket workspace is left alone until its first window opens. Only
 workspaces named like a ticket key are touched; set `remove_empty_workspaces = false` under
 `[jira]` to keep them.
 
@@ -175,6 +179,38 @@ time and comment, switch off what you don't want sent, then **Log to Jira**.
 `doctor` checks that the token file is readable. The shell's sidebar shows the same tickets,
 with buttons to open a ticket's workspace or start a timer on it.
 
+## Task files
+
+Not everything lives in Jira. niriban can also take open items from plain-text files you already keep:
+a Markdown checklist (a file ending `.md`) or a [todo.txt](https://github.com/todotxt/todo.txt) file (`.txt`).
+List them under `[tasks]` in `config.toml`, in place of Jira or beside it:
+
+```toml
+[tasks]
+files = ["~/notes/todo.md", "~/todo.txt"]
+```
+
+- In Markdown, every unchecked `- [ ] item` (or `*`/`+`) is an open item, nested or not. The nearest heading
+  above it is shown beside it, so `## Garden` groups the items under it. Checked items (`[x]`) are skipped.
+- In todo.txt, every line not starting `x ` is open. A priority like `(A)` is shown beside it; a creation date is
+  dropped from the title; `+project` and `@context` stay in it.
+- Each item gets a key made from its text, like `#prune-the-roses`; a repeated title gets `-2`, `-3`. Editing an
+  item's text gives it a new key, so time already logged stays with the old one.
+
+On the board these items sit in the backlog next to your Jira tickets. Starting one starts a timer credited to its
+key (it has no workspace), and marking it Done checks it off in the file: `[ ]` becomes `[x]`, and a todo.txt line
+gets `x` and today's date, its priority kept as `pri:A`. The file is rewritten in place, through a symlink if it
+is one; the rest of it is left exactly as it was. Set `finish_on_done = false` under `[tasks]` to leave the files
+alone. Edits you make to a file show on the board the next time it loads.
+
+```sh
+niriban tasks                     # open items from Jira and every task file, with their keys
+niriban tasks -json
+niriban tasks done '#prune-the-roses'   # check it off (or move a Jira ticket to Done) now
+```
+
+Quote a `#key` in the shell, as `#` starts a comment. `doctor` reads each file and says how many items are open.
+
 ## Web UI
 
 The daemon serves a web UI on the same loopback address as the extension endpoint
@@ -192,16 +228,18 @@ page as an app: use the install button at the right end of the address bar.
 After that the app opens straight to the board. If the cookie is ever cleared, open the link again.
 
 - **Board:** has four columns.
-  - Backlog: your open Jira tickets plus items you add.
+  - Backlog: your open Jira tickets, open items from your [task files](#task-files), and items you add.
   - Today, In progress and Done.
   - Drag cards between columns, or use their buttons.
-  - Starting a ticket opens its workspace, as `niriban jira open` does. Starting an ad-hoc item starts a timer on it.
+  - Starting a ticket opens its workspace, as `niriban jira open` does. Starting a task-file item or an ad-hoc
+    item starts a timer on it.
   - A planned card moves to In progress by itself once it has time today.
   - Unfinished cards carry over to the next day and show how many days they have been carried.
   - Marking a ticket's card Done also moves the ticket to Done in Jira. It uses the transition to the status
     named Done, or else the first one to a Done-category status. If Jira refuses, for example when the workflow
     needs an In Review step first, the card is still done locally and the board shows why. Set
     `finish_on_done = false` under `[jira]` to keep Done local. Reopening a card doesn't touch Jira.
+  - Marking a task-file item Done checks it off in its file, unless `finish_on_done = false` under `[tasks]`.
 - **Review** (`niriban web -open -review`): the end-of-day review. It lists today's unfinished planned cards with
   their time, each with **Done** or **Carry over**; **Finish review** clears the end-of-day prompt.
 - **Day:** shows any day's timeline, with neighbouring segments joined and brief switches folded.
@@ -327,6 +365,7 @@ Attribution can be revised: an idle period found later removes time that the str
 
 ```toml
 http_addr            = "127.0.0.1:47321"   # extension endpoint and web UI; must be a loopback address
+compositor           = "auto"              # auto | niri | sway | hyprland | none (records no windows)
 idle_source          = "auto"              # auto | wayland | swayidle | none
 idle_timeout         = "2m0s"              # no input for this long counts as away
 heartbeat_interval   = "1m0s"
@@ -349,6 +388,10 @@ workspace_root       = "~/work"
 worklog_round_minutes = 15                 # worklogs round each ticket's day to the nearest this
 remove_empty_workspaces = true             # drop a ticket workspace once its last window closes
 finish_on_done       = true                # Done on the board moves the ticket to Done in Jira
+
+[tasks]                                    # see "Task files" above
+files                = []                  # Markdown checklists (.md) or todo.txt files (.txt); ~/ allowed
+finish_on_done       = true                # Done on the board checks the item off in its file
 
 [nudges]
 enabled              = true

@@ -1,0 +1,14 @@
+{"id":1,"type":"root","name":"root","focus":[3,2],"nodes":[
+ {"id":2,"type":"output","name":"__i3","focus":[5],"nodes":[
+  {"id":5,"type":"workspace","name":"__i3_scratch","num":-1,"focus":[40],"nodes":[],"floating_nodes":[
+   {"id":40,"type":"floating_con","app_id":"org.keepassxc.KeePassXC","name":"vault","pid":900,"focused":false,"nodes":[],"floating_nodes":[]}]}]},
+ {"id":3,"type":"output","name":"eDP-1","focus":[4,6],"nodes":[
+  {"id":4,"type":"workspace","name":"1","num":1,"focus":[10,11],"focused":false,"nodes":[
+   {"id":10,"type":"con","app_id":"foot","name":"vim","pid":77,"focused":true,"nodes":[],"floating_nodes":[]}],"floating_nodes":[
+   {"id":11,"type":"floating_con","app_id":null,"window_properties":{"class":"steam"},"name":"Steam","pid":88,"focused":false,"nodes":[],"floating_nodes":[]}]},
+  {"id":6,"type":"workspace","name":"OPS-12","num":-1,"focus":[12],"focused":false,"nodes":[
+   {"id":12,"type":"con","layout":"splith","name":null,"focused":false,"nodes":[
+    {"id":13,"type":"con","app_id":"brave-browser","name":"OPS-12 - Jira","pid":99,"focused":false,"nodes":[],"floating_nodes":[]}],"floating_nodes":[]}],"floating_nodes":[]}]},
+ {"id":7,"type":"output","name":"HDMI-A-1","focus":[8],"nodes":[
+  {"id":8,"type":"workspace","name":"2","num":2,"focus":[],"focused":false,"nodes":[],"floating_nodes":[]}]}
+]}

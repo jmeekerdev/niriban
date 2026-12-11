@@ -1,5 +1,5 @@
 // niriban web UI: the board, the day editor and the week report. All logic lives in the daemon and lib/*.mjs.
-import { columns, planPos, moves, dur, review } from "./lib/board.mjs";
+import { columns, planPos, moves, dur, review, finishTitle, opensWorkspace } from "./lib/board.mjs";
 import { runs, hhmm, localISO } from "./lib/day.mjs";
 import { dayBars, stuck, weekday, shiftWeek } from "./lib/week.mjs";
 import { promptText, asksDetails, detailsBody } from "./lib/prompts.mjs";
@@ -228,7 +228,7 @@ function column(id, name, cards, cols) {
     h("header", {}, h("h2", {}, name), h("span", { class: "count" }, String(cards.length)),
       total ? h("span", { class: "total" }, dur(total)) : null),
     id === "backlog" || id === "today" ? addBox(id) : null,
-    id === "backlog" && ui.board.jira.error ? h("p", { class: "note" }, "Jira: " + ui.board.jira.error) : null,
+    id === "backlog" ? ui.board.sources.filter(s => s.error).map(s => h("p", { class: "note" }, `${s.name}: ${s.error}`)) : null,
     list);
 }
 
@@ -244,8 +244,8 @@ function addBox(id) {
     input.value = "";
     act(async () => { ui.board = await api("POST", "/api/tasks", { title, plan: id === "today" }); renderBoard(); });
   });
-  const refresh = ui.board.jira.enabled && id === "backlog"
-    ? h("button", { class: "btn", title: "Refresh Jira tickets", onclick: () => loadBoard(true) }, "↻") : null;
+  const refresh = ui.board.sources.length && id === "backlog"
+    ? h("button", { class: "btn", title: "Refresh " + ui.board.sources.map(s => s.name).join(", "), onclick: () => loadBoard(true) }, "↻") : null;
   return h("div", { class: "tools" }, input, refresh);
 }
 
@@ -254,11 +254,11 @@ function card(c, col) {
   const btn = (text, f, title) => h("button", { class: "btn small", title, onclick: e => { e.stopPropagation(); f(); } }, text);
   const actions = [];
   if (col === "backlog") actions.push(btn("Plan", () => go("today", -1), "Add to today's plan"));
-  if (col !== "done" && !c.current) actions.push(btn(c.key && col === "progress" ? "Open" : "Start", () => go("progress"),
-    c.key ? "Open the ticket's workspace" : "Start a timer on it"));
-  if (c.current && !c.key && ui.live?.current?.manual) actions.push(btn("Stop", () => act(() => api("POST", "/api/timer/stop"))));
-  if (col !== "done" && col !== "backlog") actions.push(btn("Done", () => go("done"),
-    c.key && ui.board.jira.finish ? "Finish it and move the ticket to Done in Jira" : "Finish it"));
+  const ticket = opensWorkspace(c.key);
+  if (col !== "done" && !c.current) actions.push(btn(ticket && col === "progress" ? "Open" : "Start", () => go("progress"),
+    ticket ? "Open the ticket's workspace" : "Start a timer on it"));
+  if (c.current && !ticket && ui.live?.current?.manual) actions.push(btn("Stop", () => act(() => api("POST", "/api/timer/stop"))));
+  if (col !== "done" && col !== "backlog") actions.push(btn("Done", () => go("done"), finishTitle(c, ui.board.sources)));
   if (col === "today") actions.push(btn("Unplan", () => go("backlog"), "Back to the backlog"));
   if (col === "done") actions.push(btn("Reopen", () => go("today", -1)));
   if (!c.key && c.id != null && col === "backlog")
@@ -268,7 +268,7 @@ function card(c, col) {
     h("div", { class: "title" }, c.title),
     h("div", { class: "meta" },
       c.key ? (c.url ? h("a", { class: "chip jira", href: c.url, target: "_blank", rel: "noopener", draggable: "false",
-        title: `Open ${c.key} in Jira` }, `${c.key} ↗`) : h("span", { class: "chip" }, c.key)) : null,
+        title: `Open ${c.key} in ${c.source || "its source"}` }, `${c.key} ↗`) : h("span", { class: "chip", title: c.source ? `From ${c.source}` : "" }, c.key)) : null,
       c.status ? h("span", {}, c.status) : null,
       c.deferrals ? h("span", { class: "chip warn", title: `Planned on ${c.deferrals} earlier day(s)` }, `carried ${c.deferrals}×`) : null,
       c.sec ? h("span", { class: "time" }, dur(c.sec)) : null),
@@ -463,7 +463,7 @@ function renderWeek() {
     h("div", { class: "tbar" }, h("span", { style: { width: t.sec / top * 100 + "%" } })), h("span", { class: "time" }, dur(t.sec)));
   const stuckCards = stuck(ui.board);
   const card = c => h("li", { class: "review-row" }, h("span", { class: "title" }, c.title),
-    c.key && c.url ? h("a", { class: "chip jira", href: c.url, target: "_blank", rel: "noopener", title: `Open ${c.key} in Jira` }, `${c.key} ↗`) : null,
+    c.key && c.url ? h("a", { class: "chip jira", href: c.url, target: "_blank", rel: "noopener", title: `Open ${c.key} in ${c.source || "its source"}` }, `${c.key} ↗`) : null,
     h("span", { class: "chip warn" }, `carried ${c.deferrals}×`));
   $("week-view").replaceChildren(bar,
     h("ol", { class: "week-days" }, dayBars(w).map(day)), legend,
@@ -483,11 +483,11 @@ function renderReview() {
     const kept = ui.carried.has(c.id);
     return h("li", { class: "review-row" + (kept ? " kept" : "") },
       h("span", { class: "title" }, c.title),
-      c.key && c.url ? h("a", { class: "chip jira", href: c.url, target: "_blank", rel: "noopener", title: `Open ${c.key} in Jira` }, `${c.key} ↗`) : null,
+      c.key && c.url ? h("a", { class: "chip jira", href: c.url, target: "_blank", rel: "noopener", title: `Open ${c.key} in ${c.source || "its source"}` }, `${c.key} ↗`) : null,
       h("span", { class: "time" }, dur(c.sec)),
       kept ? h("span", { class: "note" }, "carries over to tomorrow") : [
         h("button", { class: "btn small primary", onclick: () => act(() => run(moves(c, "progress", "done"))),
-          title: c.key && ui.board.jira.finish ? "Finish it and move the ticket to Done in Jira" : "Finish it" }, "Done"),
+          title: finishTitle(c, ui.board.sources) }, "Done"),
         h("button", { class: "btn small", onclick: () => { ui.carried.add(c.id); renderReview(); } }, "Carry over")]);
   };
   const finish = () => act(async () => {

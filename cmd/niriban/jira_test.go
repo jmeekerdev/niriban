@@ -12,7 +12,8 @@ import (
 
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/jira"
-	"github.com/jmeekerdev/niriban/internal/niriws"
+	"github.com/jmeekerdev/niriban/internal/wm"
+	"github.com/jmeekerdev/niriban/internal/wm/niri"
 )
 
 type fakeJira struct{ created []string }
@@ -35,7 +36,7 @@ func jiraEnv() (*jiraDeps, *fakeJira, *bytes.Buffer, *[]string) {
 	cfg.URL, cfg.DefaultProject = "https://acme.atlassian.net", "OPS"
 	cfg.Launch = [][]string{{"brave", "--new-window", "{url}"}, {"foot", "-D", "{dir}"}}
 	d := &jiraDeps{cfg: cfg, api: func() (jiraAPI, error) { return api, nil }, out: out,
-		niri: func() (niriws.Requester, error) {
+		control: viaNiri(func() (niri.Requester, error) {
 			spawned := 0 // each spawn opens a window on workspace 7 at once
 			return func(req, out any) error {
 				switch req {
@@ -55,7 +56,7 @@ func jiraEnv() (*jiraDeps, *fakeJira, *bytes.Buffer, *[]string) {
 				}
 				return nil
 			}, nil
-		}}
+		})}
 	return d, api, out, calls
 }
 
@@ -133,7 +134,18 @@ func TestJiraStatusAndDisabled(t *testing.T) {
 	}
 }
 
-// fakeWM is a Niri with one output whose workspace 7 keeps its name and windows across opens.
+// viaNiri drives `jira open` through a fake niri socket.
+func viaNiri(req func() (niri.Requester, error)) func() (wm.Control, error) {
+	return func() (wm.Control, error) {
+		r, err := req()
+		if err != nil {
+			return nil, err
+		}
+		return niri.WithRequester(r), nil
+	}
+}
+
+// fakeWM is a niri with one output whose workspace 7 keeps its name and windows across opens.
 type fakeWM struct {
 	name    string
 	windows []uint64
@@ -141,7 +153,7 @@ type fakeWM struct {
 	spawned []string
 }
 
-func (f *fakeWM) requester() (niriws.Requester, error) {
+func (f *fakeWM) requester() (niri.Requester, error) {
 	return func(req, out any) error {
 		switch req {
 		case "Workspaces":
@@ -182,17 +194,17 @@ func (f *fakeWM) requester() (niriws.Requester, error) {
 func TestJiraOpenRelaunchesOnlyClosedWindows(t *testing.T) {
 	d, _, _, _ := jiraEnv()
 	d.cfg.WorkspaceRoot, d.state = t.TempDir(), t.TempDir()
-	wm := &fakeWM{}
-	d.niri = wm.requester
+	fake := &fakeWM{}
+	d.control = viaNiri(fake.requester)
 	if err := jiraRun(d, []string{"open", "OPS-12"}); err != nil {
 		t.Fatal(err)
 	}
-	wm.windows = slices.DeleteFunc(wm.windows, func(id uint64) bool { return id == 2 }) // close the terminal
+	fake.windows = slices.DeleteFunc(fake.windows, func(id uint64) bool { return id == 2 }) // close the terminal
 	if err := jiraRun(d, []string{"open", "OPS-12"}); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"brave", "foot", "foot"}; !slices.Equal(wm.spawned, want) {
-		t.Fatalf("spawned %q, want %q", wm.spawned, want)
+	if want := []string{"brave", "foot", "foot"}; !slices.Equal(fake.spawned, want) {
+		t.Fatalf("spawned %q, want %q", fake.spawned, want)
 	}
 }
 

@@ -13,9 +13,8 @@ RowLayout {
     Layout.leftMargin: Theme.px(6)
     Layout.rightMargin: Theme.px(8)
 
-    readonly property var ws: Niri.workspacesOn(output).find(w => w.is_active) ?? null
-    readonly property var win: ws && ws.active_window_id !== null ? Niri.state.windows[ws.active_window_id] ?? null : null
-    readonly property var entry: win ? DesktopEntries.heuristicLookup(win.app_id) : null
+    readonly property var win: Wm.activeWindow(output)
+    readonly property var entry: win ? DesktopEntries.heuristicLookup(win.appId) : null
     visible: win !== null
 
     IconImage {
@@ -28,7 +27,7 @@ RowLayout {
         Layout.fillWidth: true
         Layout.maximumWidth: Theme.px(420)
         text: root.win ? root.win.title : ""
-        color: Niri.focusedOutput === root.output ? Theme.text : Theme.subtext
+        color: Wm.focusedOutput === root.output ? Theme.text : Theme.subtext
         font.pixelSize: Theme.fontSm
     }
 }

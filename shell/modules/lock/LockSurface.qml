@@ -172,8 +172,8 @@ Item {
         }
         Txt {
             Layout.alignment: Qt.AlignHCenter
-            visible: Niri.state.keyboard !== ""
-            text: Niri.state.keyboard
+            visible: Wm.keyboard !== ""
+            text: Wm.keyboard
             color: Theme.muted
             font.pixelSize: Theme.fontXs
         }

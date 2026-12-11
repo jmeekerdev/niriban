@@ -27,7 +27,7 @@ export function columns(board, state) {
   const secOf = timeOf(state);
   const status = new Map((board.issues ?? []).map(i => [i.key, i.status]));
   const plan = new Map(board.plan.map(p => [p.id, p]));
-  const card = (t, p) => ({ id: t.id, key: t.key ?? "", title: t.title, url: t.url ?? "", done: !!t.done,
+  const card = (t, p) => ({ id: t.id, key: t.key ?? "", title: t.title, url: t.url ?? "", source: t.source ?? "", done: !!t.done,
     started: !!p?.started, deferrals: p?.deferrals ?? 0, sec: secOf(t), current: isCurrent(t, state), status: status.get(t.key) ?? "" });
   const out = { backlog: [], today: [], progress: [], done: [] };
   const byId = new Map(board.tasks.map(t => [t.id, t]));
@@ -43,7 +43,7 @@ export function columns(board, state) {
   for (const i of board.issues ?? []) {
     const t = byKey.get(i.key);
     if (t && (plan.has(t.id) || t.done)) continue;
-    out.backlog.push({ ...card({ key: i.key, title: i.summary, url: i.url }, null), id: t?.id ?? null });
+    out.backlog.push({ ...card({ key: i.key, title: i.summary, url: i.url, source: i.source }, null), id: t?.id ?? null });
   }
   const issueKeys = new Set((board.issues ?? []).map(i => i.key));
   for (const t of board.tasks) {
@@ -51,6 +51,17 @@ export function columns(board, state) {
     (t.done ? out.done : out.backlog).push(card(t, null));
   }
   return out;
+}
+
+// opensWorkspace: tickets open their workspace when started; local items (#key) and ad-hoc ones run a timer.
+export function opensWorkspace(key) {
+  return !!key && !key.startsWith("#");
+}
+
+// finishTitle explains the Done button: whether it also marks the task done at its source.
+export function finishTitle(card, sources) {
+  const s = (sources ?? []).find(s => s.name === card.source);
+  return card.key && s?.finish ? `Finish it and mark it done in ${s.name}` : "Finish it";
 }
 
 // planPos turns a slot in a column (counted with the dragged card still in it) into a plan index; -1 appends.

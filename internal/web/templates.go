@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/jmeekerdev/niriban/internal/config"
-	"github.com/jmeekerdev/niriban/internal/niriws"
+	"github.com/jmeekerdev/niriban/internal/ticketws"
 )
 
 // Templates is the template editor's list; Default is jira.launch, used when no template claims a ticket.
@@ -29,7 +29,7 @@ type TemplatePreview struct {
 func (s *Server) templates() (Templates, []config.Template) {
 	ts, err := config.LoadTemplates(s.TemplatesDir)
 	out := Templates{Templates: nonNil(ts), Default: nonNil(s.JiraConfig.Launch),
-		Dir: s.TemplatesDir, Open: s.Open != nil && s.Jira != nil}
+		Dir: s.TemplatesDir, Open: s.Open != nil && s.JiraConfig.Enabled()}
 	if err != nil {
 		out.Error = err.Error()
 	}
@@ -96,8 +96,8 @@ func (s *Server) previewTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	key := strings.ToUpper(strings.TrimSpace(in.Key))
 	url := "{url}"
-	if s.Jira != nil && key != "" {
-		url = s.Jira.Browse(key)
+	if u := s.Tasks.Browse(key); u != "" {
+		url = u
 	}
 	_, ts := s.templates()
 	ts = slices.DeleteFunc(ts, func(o config.Template) bool { return o.ID == in.Was || o.ID == in.Template.ID })
@@ -120,7 +120,7 @@ func (s *Server) openTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := strings.ToUpper(strings.TrimSpace(in.Key))
-	if !niriws.IsTicket(key) {
+	if !ticketws.IsTicket(key) {
 		http.Error(w, "not a ticket key", http.StatusBadRequest)
 		return
 	}

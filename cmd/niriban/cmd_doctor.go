@@ -13,6 +13,7 @@ import (
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/doctor"
 	"github.com/jmeekerdev/niriban/internal/store"
+	"github.com/jmeekerdev/niriban/internal/wm/detect"
 )
 
 func runDoctor(args []string) error {
@@ -23,9 +24,10 @@ func runDoctor(args []string) error {
 		fmt.Printf("%-4s  %-18s %v\n", doctor.Fail, "config", err)
 		cfg = config.Default()
 	}
+	comp, compErr := detect.Find(cfg.Compositor, os.Getenv)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	res := doctor.Run(ctx, doctor.Env{Paths: paths, Config: cfg, NiriSocket: os.Getenv("NIRI_SOCKET"),
+	res := doctor.Run(ctx, doctor.Env{Paths: paths, Config: cfg, Compositor: comp, CompositorErr: compErr,
 		WaylandSocket: idle.SocketPath(), Now: time.Now()})
 	failed := false
 	for _, r := range res {

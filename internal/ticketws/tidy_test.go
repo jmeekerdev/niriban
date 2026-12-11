@@ -1,23 +1,19 @@
-package niriws
+package ticketws
 
 import (
 	"slices"
 	"testing"
 
-	"github.com/jmeekerdev/niriban/internal/collect/niri"
+	"github.com/jmeekerdev/niriban/internal/wm"
 )
 
-func ws(id uint64, name string) niri.Workspace {
-	w := niri.Workspace{ID: id}
-	if name != "" {
-		w.Name = &name
-	}
-	return w
+func ws(id uint64, name string) wm.Workspace {
+	return wm.Workspace{ID: id, Name: name}
 }
 
 func TestTidierClearsTicketWorkspacesOnceTheyEmpty(t *testing.T) {
 	var td Tidier
-	all := []niri.Workspace{ws(1, "OPS-12"), ws(2, "OPS-13"), ws(3, "notes"), ws(4, "")}
+	all := []wm.Workspace{ws(1, "OPS-12"), ws(2, "OPS-13"), ws(3, "notes"), ws(4, "")}
 	count := map[uint64]int{1: 0, 2: 2, 3: 1, 4: 1}
 	on := func(id uint64) int { return count[id] }
 
@@ -40,9 +36,9 @@ func TestTidierClearsTicketWorkspacesOnceTheyEmpty(t *testing.T) {
 func TestTidierForgetsWorkspacesThatAreGone(t *testing.T) {
 	var td Tidier
 	on := func(uint64) int { return 1 }
-	td.Emptied([]niri.Workspace{ws(1, "OPS-12")}, on)
+	td.Emptied([]wm.Workspace{ws(1, "OPS-12")}, on)
 	td.Emptied(nil, on)
-	if got := td.Emptied([]niri.Workspace{ws(1, "OPS-12")}, func(uint64) int { return 0 }); len(got) != 0 {
+	if got := td.Emptied([]wm.Workspace{ws(1, "OPS-12")}, func(uint64) int { return 0 }); len(got) != 0 {
 		t.Fatalf("a workspace that went away and came back empty was cleared: %v", got)
 	}
 }

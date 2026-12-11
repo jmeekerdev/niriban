@@ -14,48 +14,37 @@ import (
 	"github.com/jmeekerdev/niriban/internal/attrib"
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/event"
-	"github.com/jmeekerdev/niriban/internal/jira"
 	"github.com/jmeekerdev/niriban/internal/live"
 	"github.com/jmeekerdev/niriban/internal/remind"
 	"github.com/jmeekerdev/niriban/internal/store"
+	"github.com/jmeekerdev/niriban/internal/tasks"
 )
 
 //go:embed static
 var static embed.FS
 
-// Jira is the slice of the Jira client the board needs.
-type Jira interface {
-	Mine() ([]jira.Issue, error)
-	Browse(key string) string
-	Finish(key string) (string, error)
-}
-
 // Server holds what the UI reads and the actions it may take.
 type Server struct {
-	Store         *store.Store
-	Hub           *live.Hub
-	Opt           *attrib.Options
-	MinReport     time.Duration
-	Jira          Jira                       // nil when Jira isn't configured
-	FinishTickets bool                       // marking a ticket Done also moves it to Done in Jira
-	Open          func(key, template string) // opens a ticket's workspace, in the background; "" picks the template
-	Emit          func(event.Wire) error     // records a manual event as if sent on the user socket
-	Token         string
-	Addr          string // host:port the UI is served on
-	Now           func() time.Time
-	Log           *slog.Logger
-	RulesFile     string         // the editable rules, see config.RulesFileFor
-	FixedRules    []config.Rule  // config.toml's, shown but not editable
-	UserRules     []config.Rule  // what RulesFile holds; guarded by mu once serving
-	OnRules       func()         // called after the rules or reminders change, e.g. to republish the state
-	Reminders     *remind.Engine // the daily goal and reminders
-	TemplatesDir  string         // workspace templates, see config.Template
-	JiraConfig    config.Jira    // fills templates' placeholders; its launch is the default template
+	Store        *store.Store
+	Hub          *live.Hub
+	Opt          *attrib.Options
+	MinReport    time.Duration
+	Tasks        tasks.Sources              // where backlog items come from; may be empty
+	Open         func(key, template string) // opens a ticket's workspace, in the background; "" picks the template
+	Emit         func(event.Wire) error     // records a manual event as if sent on the user socket
+	Token        string
+	Addr         string // host:port the UI is served on
+	Now          func() time.Time
+	Log          *slog.Logger
+	RulesFile    string         // the editable rules, see config.RulesFileFor
+	FixedRules   []config.Rule  // config.toml's, shown but not editable
+	UserRules    []config.Rule  // what RulesFile holds; guarded by mu once serving
+	OnRules      func()         // called after the rules or reminders change, e.g. to republish the state
+	Reminders    *remind.Engine // the daily goal and reminders
+	TemplatesDir string         // workspace templates, see config.Template
+	JiraConfig   config.Jira    // fills templates' placeholders; its launch is the default template
 
-	mu      sync.Mutex
-	issues  []jira.Issue
-	jiraErr string
-	fetched time.Time
+	mu sync.Mutex
 }
 
 const cookieName = "niriban_web"

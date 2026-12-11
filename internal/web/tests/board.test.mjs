@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { columns, planPos, dur, moves, review } from "../static/lib/board.mjs";
+import { columns, planPos, dur, moves, review, finishTitle, opensWorkspace } from "../static/lib/board.mjs";
 
 const board = {
   day: "2027-01-04",
@@ -69,4 +69,26 @@ test("dur matches the shell", () => {
 test("review lists unfinished planned work, most time first", () => {
   const r = review(columns(board, state));
   assert.deepEqual(r.map(c => c.id), [1, 2, 5]);
+});
+
+test("cards carry their source, from the task or the listing", () => {
+  const b = { ...board, tasks: [...board.tasks, { id: 6, key: "#fix-gutter", title: "Fix gutter", source: "todo.md", done: null }],
+    issues: [...board.issues, { key: "#prune", summary: "Prune", status: "Garden", url: "", source: "todo.md" }] };
+  const c = columns(b, null);
+  assert.equal(c.backlog.find(x => x.key === "#prune").source, "todo.md");
+  assert.equal(c.backlog.find(x => x.key === "#fix-gutter").source, "todo.md");
+});
+
+test("finishTitle says where Done goes", () => {
+  const sources = [{ name: "Jira", finish: true }, { name: "todo.md", finish: false }];
+  assert.equal(finishTitle({ key: "OPS-1", source: "Jira" }, sources), "Finish it and mark it done in Jira");
+  assert.equal(finishTitle({ key: "#x", source: "todo.md" }, sources), "Finish it");
+  assert.equal(finishTitle({ key: "", source: "" }, sources), "Finish it");
+  assert.equal(finishTitle({ key: "OPS-1", source: "Jira" }, undefined), "Finish it");
+});
+
+test("only tickets open a workspace; local items run a timer", () => {
+  assert.equal(opensWorkspace("OPS-1"), true);
+  assert.equal(opensWorkspace("#fix-gutter"), false);
+  assert.equal(opensWorkspace(""), false);
 });

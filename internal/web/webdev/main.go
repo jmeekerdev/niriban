@@ -15,18 +15,22 @@ import (
 	"github.com/jmeekerdev/niriban/internal/attrib"
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/event"
-	"github.com/jmeekerdev/niriban/internal/jira"
 	"github.com/jmeekerdev/niriban/internal/live"
 	"github.com/jmeekerdev/niriban/internal/nudge"
 	"github.com/jmeekerdev/niriban/internal/remind"
 	"github.com/jmeekerdev/niriban/internal/store"
+	"github.com/jmeekerdev/niriban/internal/tasks"
 	"github.com/jmeekerdev/niriban/internal/web"
 )
 
 type fakeJira struct{}
 
-func (fakeJira) Mine() ([]jira.Issue, error) {
-	return []jira.Issue{
+func (fakeJira) Name() string         { return "Jira" }
+func (fakeJira) Finishes() bool       { return true }
+func (fakeJira) Owns(key string) bool { return !tasks.IsLocal(key) }
+
+func (fakeJira) Mine() ([]tasks.Item, error) {
+	return []tasks.Item{
 		{Key: "OPS-101", Summary: "Rotate the staging TLS certificates", Status: "To Do"},
 		{Key: "OPS-102", Summary: "Postgres failover drill write-up", Status: "In Progress"},
 		{Key: "OPS-107", Summary: "Budget review for Q1 tooling", Status: "To Do"},
@@ -40,6 +44,15 @@ func (fakeJira) Finish(key string) (string, error) {
 		return "", fmt.Errorf("jira: %s has no transition to Done from here (can go to: In Review)", key)
 	}
 	return "Done", nil
+}
+
+// devTasks is the fake Jira and a sample Markdown task file in the data directory.
+func devTasks(dir string) tasks.Sources {
+	path := filepath.Join(dir, "todo.md")
+	if _, err := os.Stat(path); err != nil {
+		os.WriteFile(path, []byte("# Home\n- [ ] Clear the gutters\n- [ ] Book the boiler service\n\n# Hobby\n- [ ] Print the bracket v2\n"), 0o600)
+	}
+	return tasks.Sources{fakeJira{}, tasks.NewFile(path, true, time.Now)}
 }
 
 func main() {
@@ -91,7 +104,7 @@ func main() {
 	tr.Remind(rem)
 	go live.Run(context.Background(), tr, hub, 5*time.Second)
 
-	srv := &web.Server{Store: st, Hub: hub, Opt: opt, MinReport: time.Minute, Jira: fakeJira{}, FinishTickets: true, Token: "dev", Addr: *addr,
+	srv := &web.Server{Store: st, Hub: hub, Opt: opt, MinReport: time.Minute, Tasks: devTasks(*dir), Token: "dev", Addr: *addr,
 		Now: time.Now, Log: slog.Default(), RulesFile: filepath.Join(*dir, "rules.toml"), OnRules: tr.Refresh, Reminders: rem,
 		FixedRules: cfg.Rules, UserRules: cfg.UserRules,
 		TemplatesDir: filepath.Join(*dir, "templates"), JiraConfig: devJira(),
@@ -180,7 +193,7 @@ func seedWindows(add func(...event.Event)) {
 		return event.Event{TS: start.Add(time.Duration(min) * time.Minute), Source: source, Kind: kind, UID: os.Getuid(), Data: data}
 	}
 	focus := func(min int, app, title string) event.Event {
-		return ev(min, "niri", "focus", map[string]any{"app_id": app, "title": title, "pid": 100})
+		return ev(min, "wm", "focus", map[string]any{"app_id": app, "title": title, "pid": 100})
 	}
 	tab := func(min, id int, url, title string) []event.Event {
 		return []event.Event{ev(min, "browser", "tab", map[string]any{"window_id": 1, "tab_id": id, "url": url, "title": title}),
