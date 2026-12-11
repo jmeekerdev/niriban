@@ -12,6 +12,13 @@ func TestNudgeAnswer(t *testing.T) {
 	}
 }
 
+func TestNudgeAnswerWithMinutes(t *testing.T) {
+	ws, err := nudgeEvents([]string{"answer", "-note", "Design review", "-min", "1", "away:0-600000", "meeting"})
+	if err != nil || ws[0].Data["to_ms"] != int64(60000) || ws[0].Data["label"] != "Meeting: Design review" {
+		t.Fatalf("%+v %v", ws, err)
+	}
+}
+
 func TestNudgeUsage(t *testing.T) {
 	for _, args := range [][]string{nil, {"answer"}, {"answer", "eod:2026-12-10"}, {"shout", "a", "b"}} {
 		if _, err := nudgeEvents(args); err == nil || !strings.Contains(err.Error(), "usage") {

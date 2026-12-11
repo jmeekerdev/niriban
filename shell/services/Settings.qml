@@ -50,12 +50,17 @@ Singleton {
             property int jiraRows: 5           // tickets listed in the drawer before "more"
             property bool jiraCollapsed: false
             property bool showWindowTitle: true
-            property real dailyGoalHours: 6
+            property real dailyGoalHours: 6    // moved to the daemon's reminders.toml; read once to migrate
             // Session
             property int lockAfterMin: 10      // 0 disables idle lock
             property int suspendAfterMin: 0    // 0 disables idle suspend
             property bool lockBeforeSuspend: true
             property string pamConfig: "login"
+            // Lock screen
+            property bool lockSeconds: false
+            property bool lockShowPaused: true  // what was being credited, frozen; off hides work details from passers-by
+            property bool lockShowDay: true     // today's total and goal ring
+            property bool lockShowUpcoming: true // next timed reminder and waiting check-ins
             property string drawerSide: "right"
             property var todayOrder: []        // sidebar card keys, as dragged; empty is the default order
             property var systemOrder: []
@@ -65,7 +70,7 @@ Singleton {
             // Displays
             property bool restoreWindows: true
             property bool restoreOutputs: true
-            // Reminders (see lib/reminders.mjs)
+            // Reminders: moved to the daemon's reminders.toml (see services/Reminders.qml); read once to migrate
             property int breakAfterMin: 90
             property int breakRepeatMin: 20
             property int awayResetMin: 5

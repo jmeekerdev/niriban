@@ -32,8 +32,14 @@ var awayLabels = map[string]string{"people": report.PeopleLabel, "meeting": "Mee
 
 var ticket = regexp.MustCompile(`^[A-Z][A-Z0-9]+-\d+$`)
 
+// Reply carries what the user added to a choice: a few words, and for an absence the minutes to log from its start.
+type Reply struct {
+	Note string
+	Min  int // zero logs the whole absence
+}
+
 // Answer returns the events recording the user's choice at time at: always a dismissal, plus any time entry.
-func Answer(id, choice, note string, at time.Time) ([]event.Wire, error) {
+func Answer(id, choice string, r Reply, at time.Time) ([]event.Wire, error) {
 	kind, rest, _ := strings.Cut(id, ":")
 	key, isTask := strings.CutPrefix(choice, "task:")
 	valid := slices.ContainsFunc(choices[kind], func(c Choice) bool { return c.ID == choice }) ||
@@ -44,7 +50,7 @@ func Answer(id, choice, note string, at time.Time) ([]event.Wire, error) {
 	dismiss := event.Wire{Source: "nudge", Kind: "dismiss", Data: map[string]any{"id": id, "choice": choice}}
 	switch kind {
 	case "away":
-		return awayAnswer(rest, id, choice, note, dismiss)
+		return awayAnswer(rest, id, choice, r, dismiss)
 	case "untasked":
 		if !isTask {
 			return []event.Wire{dismiss}, nil
@@ -58,17 +64,23 @@ func Answer(id, choice, note string, at time.Time) ([]event.Wire, error) {
 	return []event.Wire{dismiss}, nil
 }
 
-func awayAnswer(span, id, choice, note string, dismiss event.Wire) ([]event.Wire, error) {
+func awayAnswer(span, id, choice string, r Reply, dismiss event.Wire) ([]event.Wire, error) {
 	from, to, err := awaySpan(span)
 	if err != nil {
 		return nil, fmt.Errorf("nudge: bad id %q: %w", id, err)
+	}
+	if r.Min < 0 {
+		return nil, fmt.Errorf("nudge: %d minutes is not a length of time", r.Min)
 	}
 	label, logs := awayLabels[choice]
 	if !logs {
 		return []event.Wire{dismiss}, nil
 	}
-	if note = strings.TrimSpace(note); note != "" {
+	if note := strings.TrimSpace(r.Note); note != "" {
 		label += ": " + note
+	}
+	if end := from.Add(time.Duration(r.Min) * time.Minute); r.Min > 0 && end.Before(to) {
+		to = end
 	}
 	return []event.Wire{entry(from, to, label, "", choice == "meeting"), dismiss}, nil
 }

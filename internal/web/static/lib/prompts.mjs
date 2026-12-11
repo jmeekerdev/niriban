@@ -18,3 +18,14 @@ const texts = {
 export function promptText(p, hm) {
   return (texts[p.kind] ?? (() => "niriban has a question."))(p, hm);
 }
+
+// asksDetails is true for answers that log an absence, which take a title and a length before sending.
+export function asksDetails(p, c) {
+  return p.kind === "away" && (c.id === "meeting" || c.id === "people");
+}
+
+// detailsBody is the answer's request body; min is sent only when shorter than the whole absence (full).
+export function detailsBody(id, choice, note, min, full) {
+  const m = Math.round(Number(min));
+  return { id, choice, note: note.trim(), min: m > 0 && m < full ? m : 0 };
+}

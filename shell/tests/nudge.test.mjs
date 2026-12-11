@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { promptView, choiceIcons } from "../lib/nudge.mjs";
+import { promptView, choiceIcons, asksDetails, answerArgs } from "../lib/nudge.mjs";
 import { icons } from "../lib/icons.mjs";
 
 const hm = iso => iso.slice(11, 16);
@@ -58,4 +58,18 @@ test("plan prompts count what is planned, put off or untouched", () => {
 
 test("every choice icon exists", () => {
   for (const [id, name] of Object.entries(choiceIcons)) assert.ok(name in icons, `${id}: ${name}`);
+});
+
+test("Meeting and Drop-in on an absence ask for a title and length first", () => {
+  assert.equal(asksDetails({ kind: "away" }, { id: "meeting" }), true);
+  assert.equal(asksDetails({ kind: "away" }, { id: "people" }), true);
+  assert.equal(asksDetails({ kind: "away" }, { id: "break" }), false);
+  assert.equal(asksDetails({ kind: "untasked" }, { id: "ignore" }), false);
+});
+
+test("answerArgs adds the title and any shorter length", () => {
+  assert.deepEqual(answerArgs("away:1-2", "meeting", " Design review ", 60, 90),
+    ["nudge", "answer", "-note", "Design review", "-min", "60", "away:1-2", "meeting"]);
+  assert.deepEqual(answerArgs("away:1-2", "meeting", "", 90, 90), ["nudge", "answer", "away:1-2", "meeting"]);
+  assert.deepEqual(answerArgs("eod:x", "done"), ["nudge", "answer", "eod:x", "done"]);
 });

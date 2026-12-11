@@ -376,11 +376,14 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request) {
 
 // answerPrompt records the answer to a prompt from the state stream, as `niriban nudge answer` does.
 func (s *Server) answerPrompt(w http.ResponseWriter, r *http.Request) {
-	var in struct{ ID, Choice, Note string }
+	var in struct {
+		ID, Choice, Note string
+		Min              int
+	}
 	if !decode(w, r, &in) {
 		return
 	}
-	ws, err := nudge.Answer(in.ID, in.Choice, in.Note, s.Now())
+	ws, err := nudge.Answer(in.ID, in.Choice, nudge.Reply{Note: in.Note, Min: in.Min}, s.Now())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -392,6 +395,23 @@ func (s *Server) answerPrompt(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// startTimer starts a timer, as `niriban track start` does.
+func (s *Server) startTimer(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Label, Task string
+		Meeting     bool
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	label, task := strings.TrimSpace(in.Label), strings.ToUpper(strings.TrimSpace(in.Task))
+	if label == "" && task == "" {
+		http.Error(w, "give a label or a task", http.StatusBadRequest)
+		return
+	}
+	done(w, s.Emit(event.Wire{Source: "manual", Kind: "start", Data: map[string]any{"label": label, "task": task, "meeting": in.Meeting}}))
 }
 
 func (s *Server) stopTimer(w http.ResponseWriter, r *http.Request) {

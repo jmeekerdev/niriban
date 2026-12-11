@@ -4,6 +4,7 @@ package doctor
 import (
 	"context"
 	"fmt"
+	"github.com/jmeekerdev/niriban/internal/remind"
 	"io"
 	"net"
 	"net/http"
@@ -63,6 +64,7 @@ func Run(ctx context.Context, env Env) []Result {
 	checkStore(ctx, env, add)
 	checkJira(env, add)
 	checkTemplates(env, add)
+	checkReminders(env, add)
 	return out
 }
 
@@ -132,6 +134,13 @@ func checkTemplates(env Env, add adder) {
 	ts, err := config.LoadTemplates(env.Paths.TemplatesDir())
 	if err != nil {
 		add(Warn, "templates", "%d read; %v", len(ts), err)
+	}
+}
+
+// checkReminders warns when reminders.toml can't be used; the daemon then keeps the defaults.
+func checkReminders(env Env, add adder) {
+	if _, _, err := remind.Load(env.Paths.RemindersFile()); err != nil {
+		add(Warn, "reminders", "%v", err)
 	}
 }
 

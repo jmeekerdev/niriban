@@ -46,3 +46,7 @@ func (p Paths) StateSocket() string  { return filepath.Join(p.RuntimeDir, "state
 func (p Paths) SharedSocket() string { return filepath.Join(p.SharedDir, "ingest.sock") }
 func (p Paths) OutboxDir() string    { return filepath.Join(p.SharedDir, "outbox") }
 func (p Paths) RulesFile() string    { return RulesFileFor(p.ConfigFile()) }
+
+// RemindersFile holds the daily goal and reminder rules; RemindersMemory what fired, so restarts don't repeat it.
+func (p Paths) RemindersFile() string   { return filepath.Join(p.ConfigDir, "reminders.toml") }
+func (p Paths) RemindersMemory() string { return filepath.Join(p.DataDir, "reminders.json") }

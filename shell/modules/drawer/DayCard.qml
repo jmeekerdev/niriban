@@ -9,7 +9,7 @@ Card {
     id: root
     title: "Today"
     readonly property var today: Niriban.today
-    readonly property real goal: Settings.s.dailyGoalHours * 3600
+    readonly property real goal: Reminders.goalHours * 3600
 
     RowLayout {
         Layout.fillWidth: true
@@ -33,7 +33,7 @@ Card {
                 }
                 Txt {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "of " + Settings.s.dailyGoalHours + "h goal"
+                    text: "of " + Reminders.goalHours + "h goal"
                     color: Theme.muted
                     font.pixelSize: Theme.fontXs
                 }

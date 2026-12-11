@@ -2,12 +2,13 @@
 import { columns, planPos, moves, dur, review } from "./lib/board.mjs";
 import { runs, hhmm, localISO } from "./lib/day.mjs";
 import { dayBars, stuck, weekday, shiftWeek } from "./lib/week.mjs";
-import { promptText } from "./lib/prompts.mjs";
+import { promptText, asksDetails, detailsBody } from "./lib/prompts.mjs";
 import { fromWindow, fromQuery, describe, clean, same, moveRule, matchedBy } from "./lib/rules.mjs";
+import { goal, daysText, toDraft, fromDraft, unseen, notifyWhen, notice, lastOn } from "./lib/remind.mjs";
 import { splitArgs, joinArgs, windowOf, slug, cleanTemplate, sameTemplate, matchText } from "./lib/templates.mjs";
 
 const $ = id => document.getElementById(id);
-const ui = { board: null, live: null, day: null, week: null, dragging: null, editing: null, liveAt: 0, carried: new Set() };
+const ui = { last: null, starting: false, rem: null, board: null, live: null, day: null, week: null, dragging: null, editing: null, picked: null, liveAt: 0, carried: new Set() };
 
 // h builds an element; strings become text nodes, so nothing user-supplied is parsed as HTML.
 function h(tag, props = {}, ...kids) {
@@ -52,40 +53,137 @@ function liveSec(c) { return c.sec + Math.floor((Date.now() - ui.liveAt) / 1000)
 function renderNow() {
   const s = ui.live, el = $("now");
   const c = s?.current;
+  const g = s?.reminders ? goal(s.today.tracked_sec + (c ? liveSec(c) - c.sec : 0), s.reminders.goal_hours) : null;
+  const next = s?.upcoming?.[0];
   el.replaceChildren(...[
     h("span", { class: "dot" + (c ? "" : " idle") }),
-    c ? h("span", { class: "label", title: c.label }, c.label) : h("span", {}, "Not tracking"),
+    c ? h("span", { class: "label", title: c.label }, c.label)
+      : h("span", { title: ui.last ? `Last on ${ui.last.label}` : null }, ui.last ? `Away since ${hhmm(ui.last.at)} · last on ${ui.last.label}` : "Not tracking"),
     c ? h("span", {}, dur(liveSec(c))) : null,
-    c?.manual ? h("button", { class: "btn small", onclick: () => act(() => api("POST", "/api/timer/stop")) }, "Stop timer") : null,
-    s ? h("span", { title: "Tracked today" }, "Today " + dur(s.today.tracked_sec)) : null,
+    c?.manual ? h("button", { class: "btn small", onclick: () => act(() => api("POST", "/api/timer/stop")) }, "Stop timer")
+      : h("button", { class: "btn small", title: "Start a timer, e.g. for a meeting away from the desk", onclick: () => openStarter(!ui.starting) }, "Start timer"),
+    s ? h("span", { class: "today", title: g?.text || "Tracked today" }, "Today " + dur(s.today.tracked_sec + (c ? liveSec(c) - c.sec : 0)),
+      g ? h("span", { class: "goal" + (g.frac >= 1 ? " met" : ""), role: "progressbar", "aria-label": g.text,
+        "aria-valuenow": Math.round(g.frac * 100) }, h("span", { style: { width: `${g.frac * 100}%` } })) : null) : null,
+    next ? h("a", { class: "chip next", href: "#reminders", title: "Next reminder" }, `${next.at} ${next.text}`) : null,
+    canAsk() ? h("button", { class: "btn small", title: "Show prompts and reminders as browser notifications while this page is in the background",
+      onclick: () => Notification.requestPermission().then(() => { renderNow(); if (view() === "reminders") renderReminders(); }) }, "Notify me") : null,
   ].filter(Boolean));
 }
+
+// canAsk: offer browser notifications only when nothing else shows prompts (no shell) and the browser hasn't been asked.
+const canAsk = () => "Notification" in window && Notification.permission === "default" && ui.live && !ui.live.shell;
 
 function connect() {
   const es = new EventSource("/api/state");
   es.onmessage = m => {
-    ui.live = JSON.parse(m.data);
+    const next = JSON.parse(m.data);
+    ui.last = lastOn(ui.last, next, Date.now(), ui.live);
+    ui.live = next;
     ui.liveAt = Date.now();
     renderNow();
     renderPrompts();
+    renderAlerts();
+    notifyNew();
+    syncReminders();
     if (view() !== "day" && !ui.dragging) renderBoard();
   };
+}
+
+// ---- start a timer ----
+
+function openStarter(open) {
+  ui.starting = open;
+  const el = $("starter");
+  el.hidden = !open;
+  if (!open) return el.replaceChildren();
+  const label = h("input", { type: "text", placeholder: "What, e.g. Design review", "aria-label": "Label" });
+  const task = h("input", { type: "text", placeholder: "Ticket or task (optional)", "aria-label": "Task", list: "start-tasks", class: "task" });
+  const keys = (ui.board?.tasks ?? []).filter(t => t.key && !t.done).map(t => h("option", { value: t.key }, t.title));
+  const meeting = h("input", { type: "checkbox", "aria-label": "Meeting" });
+  const go = () => act(async () => {
+    await api("POST", "/api/timer/start", { label: label.value, task: task.value, meeting: meeting.checked });
+    openStarter(false);
+    toast("Timer started");
+  });
+  label.onkeydown = task.onkeydown = e => { if (e.key === "Enter") go(); if (e.key === "Escape") openStarter(false); };
+  el.replaceChildren(h("div", { class: "prompt prompt-form" }, h("span", {}, "Start a timer:"), label, task,
+    h("datalist", { id: "start-tasks" }, keys), h("label", { class: "check" }, meeting, "Meeting"),
+    h("button", { class: "btn small", onclick: () => openStarter(false) }, "Cancel"),
+    h("button", { class: "btn small primary", onclick: go }, "Start")));
+  label.focus();
+}
+
+// ---- reminders that fired (break, no task, timed): shown until dismissed, notified when the shell isn't running ----
+
+const stored = key => new Set(JSON.parse(localStorage.getItem(key) ?? "[]"));
+const keep = (key, set) => localStorage.setItem(key, JSON.stringify([...set].slice(-200)));
+ui.dismissed = stored("niriban.dismissed");
+ui.notified = stored("niriban.notified");
+
+function renderAlerts() {
+  const as = unseen(ui.live?.alerts, ui.dismissed);
+  const dismiss = id => { ui.dismissed.add(id); keep("niriban.dismissed", ui.dismissed); renderAlerts(); };
+  $("alerts").replaceChildren(...as.map(a => h("div", { class: `prompt alert ${a.kind}` },
+    h("strong", {}, a.title), h("span", {}, a.body),
+    a.action === "today" ? h("button", { class: "btn small primary", onclick: () => { location.hash = "#board"; dismiss(a.id); } }, "Open the board") : null,
+    h("button", { class: "btn small", onclick: () => dismiss(a.id) }, "Dismiss"))));
+}
+
+function notifyNew() {
+  const s = ui.live;
+  const items = [...(s.prompts ?? []).map(item => ({ kind: "prompt", item })), ...unseen(s.alerts, ui.dismissed).map(item => ({ kind: "alert", item }))]
+    .filter(x => !ui.notified.has(x.item.id));
+  if (!items.length) return;
+  const on = notifyWhen({ shell: !!s.shell, permission: "Notification" in window ? Notification.permission : "denied", focused: document.hasFocus() });
+  for (const x of items) {
+    ui.notified.add(x.item.id);
+    if (!on) continue;
+    const { title, body } = notice(x, hhmm);
+    const n = new Notification(title, { body, tag: x.item.id, icon: "/icon.svg" });
+    n.onclick = () => { window.focus(); n.close(); };
+  }
+  keep("niriban.notified", ui.notified);
 }
 
 // ---- prompts (see package nudge): the same questions the shell asks, with the answers they carry ----
 
 function renderPrompts() {
   const ps = ui.live?.prompts ?? [];
+  if (ui.picked && ps.some(p => p.id === ui.picked.id) && $("prompts").querySelector(".prompt-form")) return; // keep what's typed
+  if (ui.picked && !ps.some(p => p.id === ui.picked.id)) ui.picked = null;
   $("prompts").replaceChildren(...ps.map(p => h("div", { class: "prompt" },
     h("span", {}, promptText(p, hhmm)),
-    (p.choices ?? []).map((c, i) => h("button", { class: `btn small${i === 0 ? " primary" : ""}`, title: c.tip, onclick: () => answer(p.id, c) }, c.label)))));
+    ui.picked?.id === p.id ? detailsForm(p, ui.picked.choice) :
+      (p.choices ?? []).map((c, i) => h("button", { class: `btn small${i === 0 ? " primary" : ""}`, title: c.tip,
+        onclick: () => asksDetails(p, c) ? pick(p.id, c) : answer(p.id, c) }, c.label)))));
 }
 
-// answer opens the view a choice names, then records it; plan answers change the board, so it reloads.
-function answer(id, c) {
+function pick(id, choice) {
+  ui.picked = choice ? { id, choice } : null;
+  $("prompts").replaceChildren(); // the form check above must not keep the old buttons
+  renderPrompts();
+  $("prompts").querySelector(".prompt-form input")?.focus();
+}
+
+// detailsForm asks an absence's title and how many minutes of it to log, from when it began.
+function detailsForm(p, c) {
+  const full = Math.max(1, Math.round(p.sec / 60));
+  const note = h("input", { type: "text", placeholder: c.id === "meeting" ? "Meeting title (optional)" : "Who or what (optional)", "aria-label": "Title" });
+  const min = h("input", { type: "number", min: 1, max: full, value: full, "aria-label": "Minutes to log" });
+  const send = () => answer(p.id, c, detailsBody(p.id, c.id, note.value, min.value, full));
+  note.onkeydown = min.onkeydown = e => { if (e.key === "Enter") send(); if (e.key === "Escape") pick(p.id, null); };
+  return h("div", { class: "prompt-form" }, note, min, h("span", { class: "prompt-of" }, `of ${full} min`),
+    h("button", { class: "btn small", onclick: () => pick(p.id, null) }, "Back"),
+    h("button", { class: "btn small primary", onclick: send }, `Log ${c.label}`));
+}
+
+// answer opens the view a choice names, then records it (body adds an absence's title and length); plan answers change the board, so it reloads.
+function answer(id, c, body = { id, choice: c.id }) {
   if (c.open) location.hash = "#" + c.open;
+  ui.picked = null;
   return act(async () => {
-    await api("POST", "/api/prompts", { id, choice: c.id });
+    await api("POST", "/api/prompts", body);
     toast("Noted");
     setTimeout(() => loadBoard(), 600);
   });
@@ -724,33 +822,116 @@ function renderTplPreview() {
       onclick: openWithTemplate }, `Open ${key} with this template`) : null);
 }
 
+// ---- goal and reminders (reminders.toml, shared with niriban-shell) ----
+
+async function loadReminders() {
+  const r = await act(() => api("GET", "/api/reminders"));
+  if (!r) return;
+  ui.rem = { saved: r, draft: toDraft(r), error: "", liveKey: JSON.stringify(ui.live?.reminders ?? null) };
+  renderReminders();
+}
+
+const remDirty = () => !!ui.rem && JSON.stringify(ui.rem.draft) !== JSON.stringify(toDraft(ui.rem.saved));
+
+async function saveReminders() {
+  const { settings, error } = fromDraft(ui.rem.draft);
+  if (error) { ui.rem.error = error; return renderReminders(); }
+  const ok = await act(async () => { await api("PUT", "/api/reminders", settings); return true; });
+  if (!ok) return;
+  ui.rem = { ...ui.rem, saved: { ...settings, saved: true }, draft: toDraft(settings), error: "" };
+  toast("Saved");
+  renderReminders();
+}
+
+function renderReminders() {
+  if (!ui.rem) return;
+  const d = ui.rem.draft;
+  const changed = () => { $("rem-save").disabled = !remDirty(); };
+  const num = (k, label, unit, hint) => h("label", { class: "field" }, h("span", {}, label),
+    h("input", { type: "number", value: d[k], min: 0, step: k === "goal_hours" ? 0.5 : 5, oninput: e => { d[k] = e.target.value; changed(); } }),
+    h("span", { class: "unit" }, unit), hint ? h("span", { class: "hint" }, hint) : null);
+  const row = (r, i) => h("li", { class: "timed" },
+    h("input", { type: "time", value: r.at, "aria-label": "Time", oninput: e => { r.at = e.target.value; changed(); } }),
+    h("input", { type: "text", value: r.text, placeholder: "Reminder text", "aria-label": "Text", class: "text", oninput: e => { r.text = e.target.value; changed(); } }),
+    h("span", { class: "days", role: "group", "aria-label": daysText(r.days) }, ["S", "M", "T", "W", "T", "F", "S"].map((n, day) =>
+      h("button", { class: "day-toggle" + (r.days.includes(day) ? " on" : ""), "aria-pressed": String(r.days.includes(day)),
+        title: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][day],
+        onclick: () => { r.days = r.days.includes(day) ? r.days.filter(x => x !== day) : [...r.days, day]; renderReminders(); } }, n))),
+    h("label", { class: "check", title: "Offer to open the board when it fires" },
+      h("input", { type: "checkbox", checked: r.action === "today", onchange: e => { r.action = e.target.checked ? "today" : ""; changed(); } }), "Open board"),
+    h("button", { class: "btn small", title: "Remove", onclick: () => { d.timed.splice(i, 1); renderReminders(); } }, "Remove"));
+  const up = ui.live?.upcoming ?? [];
+  $("reminders-view").replaceChildren(
+    h("header", { class: "day-head" }, h("h2", {}, "Goal and reminders"),
+      h("span", { class: "note" }, ui.rem.saved.saved === false ? "Defaults: nothing saved yet" : "Shared with niriban-shell")),
+    h("section", { class: "rem-group" }, h("h3", {}, "Daily goal"),
+      num("goal_hours", "Aim for", "hours a day", "The ring in the shell and the bar at the top here")),
+    h("section", { class: "rem-group" }, h("h3", {}, "Breaks"),
+      num("break_after_min", "Remind me after", "minutes of work", "0 turns it off"),
+      num("break_repeat_min", "Then again every", "minutes"),
+      num("away_reset_min", "Away this long counts as a break", "minutes")),
+    h("section", { class: "rem-group" }, h("h3", {}, "No task"),
+      num("no_task_after_min", "Remind me after", "minutes without a task", "Meetings count as a task; 0 turns it off")),
+    h("section", { class: "rem-group" }, h("h3", {}, "At set times"),
+      h("ol", { class: "timed-list" }, d.timed.map(row)),
+      h("button", { class: "btn small", onclick: () => { d.timed.push({ at: "", text: "", days: [1, 2, 3, 4, 5], action: "" }); renderReminders();
+        $("reminders-view").querySelector(".timed:last-child input")?.focus(); } }, "Add a reminder"),
+      up.length ? h("p", { class: "note" }, "Still to come today: " + up.map(r => `${r.at} ${r.text}`).join(" · ")) : null),
+    h("section", { class: "rem-group" }, h("h3", {}, "Notifications"), h("p", { class: "note" }, notifyStatus())),
+    ui.rem.error ? h("p", { class: "error", role: "alert" }, ui.rem.error) : null,
+    h("div", { class: "actions" },
+      h("button", { class: "btn", onclick: () => { ui.rem.draft = toDraft(ui.rem.saved); ui.rem.error = ""; renderReminders(); } }, "Revert"),
+      h("button", { id: "rem-save", class: "btn primary", disabled: !remDirty(), onclick: saveReminders }, "Save")));
+}
+
+// syncReminders shows a save made elsewhere (the shell, a hand edit) unless this form has unsaved edits.
+function syncReminders() {
+  const key = JSON.stringify(ui.live?.reminders ?? null);
+  if (!ui.rem || key === ui.rem.liveKey) return;
+  const first = ui.rem.liveKey === undefined;
+  ui.rem.liveKey = key;
+  if (first || remDirty() || !ui.live?.reminders) return;
+  ui.rem.saved = { ...ui.live.reminders, saved: true };
+  ui.rem.draft = toDraft(ui.live.reminders);
+  if (view() === "reminders") renderReminders();
+}
+
+function notifyStatus() {
+  if (ui.live?.shell) return "niriban-shell is running and shows prompts and reminders itself, so this page doesn't notify.";
+  if (!("Notification" in window)) return "This browser can't show notifications; prompts and reminders show at the top of this page.";
+  return { granted: "On: prompts and reminders notify while this page is open in the background.",
+    denied: "Blocked in the browser's site settings; prompts and reminders still show at the top of this page.",
+    default: "Off: use “Notify me” at the top to get them while this page is in the background." }[Notification.permission];
+}
+
 // ---- routing ----
 
-// Views are #board, #review, #rules, #templates, #day[/YYYY-MM-DD] and #week[/YYYY-MM-DD].
+// Views are #board, #review, #rules, #templates, #reminders, #day[/YYYY-MM-DD] and #week[/YYYY-MM-DD].
 // #rules?QUERY (from a check-in) drafts a rule for the window it names.
 function route() {
   const [path, query = ""] = location.hash.slice(1).split("?");
   const [name, date] = path.split("/");
-  return { view: ["day", "review", "week", "rules", "templates"].includes(name) ? name : "board", date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null, query };
+  return { view: ["day", "review", "week", "rules", "templates", "reminders"].includes(name) ? name : "board", date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null, query };
 }
 function view() { return route().view; }
 
 function show() {
   const { view: v, date, query } = route();
   if (v === "rules" && query) return draftFromLink(query);
-  for (const name of ["board", "day", "review", "week", "rules", "templates"]) $(name + "-view").hidden = v !== name;
+  for (const name of ["board", "day", "review", "week", "rules", "templates", "reminders"]) $(name + "-view").hidden = v !== name;
   for (const a of document.querySelectorAll("nav a")) {
     if (a.dataset.view === v) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
   if (v === "day") loadDay(date ?? ui.day?.day ?? todayStr());
   else if (v === "rules") { if (ui.rules) { renderRules(); previewSoon(); } else loadRules(); }
+  else if (v === "reminders") { if (ui.rem && !remDirty()) renderReminders(); else if (!ui.rem) loadReminders(); }
   else if (v === "templates") { if (ui.tpl) { renderTemplates(); tplPreviewSoon(); } else loadTemplates(); }
   else { if (v === "week") loadWeek(date ?? ui.week?.from ?? todayStr()); renderBoard(); loadBoard(); }
 }
 
 window.addEventListener("hashchange", show);
-window.addEventListener("beforeunload", e => { if (dirty() || tplDirty()) e.preventDefault(); });
+window.addEventListener("beforeunload", e => { if (dirty() || tplDirty() || remDirty()) e.preventDefault(); });
 window.addEventListener("focus", () => { if (view() !== "day") loadBoard(); });
 setInterval(renderNow, 15000);
 setInterval(() => { if (view() !== "day") loadBoard(); }, 60000);

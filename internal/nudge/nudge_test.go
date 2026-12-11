@@ -13,7 +13,7 @@ func at(h, m int) time.Time {
 	return day.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute)
 }
 
-var cfg = Config{AwayMin: 5 * time.Minute, AwayMax: time.Hour, Fresh: 30 * time.Minute,
+var cfg = Config{AwayMin: 5 * time.Minute, AwayMax: time.Hour, LockMin: time.Minute, Fresh: 30 * time.Minute,
 	DayStart: 8 * time.Hour, DayEnd: 17 * time.Hour}
 
 func seg(from, to time.Time, label, task string) attrib.Segment {
@@ -72,6 +72,51 @@ func TestAwayPromptHeldBack(t *testing.T) {
 		if p := cfg.Prompts(in); len(p) != 0 {
 			t.Errorf("%s: prompts %+v", name, p)
 		}
+	}
+}
+
+func TestEveryUnlockIsAsked(t *testing.T) {
+	cases := map[string]attrib.Span{
+		"short lock":         {Start: at(10, 22), End: at(10, 25)},
+		"long meeting, lock": {Start: at(8, 30), End: at(10, 25)},
+	}
+	for name, a := range cases {
+		in := back()
+		in.Away = []attrib.Span{a}
+		in.Locked = []attrib.Span{{Start: a.Start.Add(time.Minute), End: a.End}}
+		in.Segments = []attrib.Segment{seg(at(8, 0), a.Start, "Ticket OPS-1", "OPS-1"), seg(a.End, at(10, 30), "App: Mail", "")}
+		if p := cfg.Prompts(in); len(p) != 1 || !p[0].From.Equal(a.Start) || !p[0].To.Equal(a.End) {
+			t.Errorf("%s: prompts %+v", name, p)
+		}
+	}
+}
+
+func TestUnlockPromptHeldBack(t *testing.T) {
+	cases := map[string]func(*Input){
+		"under a minute": func(in *Input) { in.Away[0].Start = at(10, 24).Add(30 * time.Second) },
+		"turned off":     func(in *Input) {},
+	}
+	for name, change := range cases {
+		in := back()
+		in.Away[0].Start = at(10, 22)
+		in.Locked = []attrib.Span{{Start: at(10, 22), End: at(10, 25)}}
+		change(&in)
+		c := cfg
+		if name == "turned off" {
+			c.LockMin = 0
+		}
+		if p := c.Prompts(in); len(p) != 0 {
+			t.Errorf("%s: prompts %+v", name, p)
+		}
+	}
+}
+
+func TestPartlyLoggedAbsenceIsNotAskedAgain(t *testing.T) {
+	in := back()
+	in.Answered = answered(AwayID(at(10, 0), at(10, 25)), at(10, 26), "meeting")
+	in.Segments = append(in.Segments, seg(at(10, 0), at(10, 10), "Meeting: Design review", "")) // 10 of the 25 minutes
+	if p := cfg.Prompts(in); len(p) != 0 {
+		t.Fatalf("prompts %+v", p)
 	}
 }
 

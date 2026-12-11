@@ -226,7 +226,7 @@ func TestJiraCommandsFillPlaceholders(t *testing.T) {
 
 func TestNudgeSettings(t *testing.T) {
 	n := Default().Nudges
-	if !n.Enabled || n.AwayMin.Duration != 5*time.Minute || n.AwayMax.Duration != time.Hour ||
+	if !n.Enabled || n.AwayMin.Duration != 5*time.Minute || n.AwayMax.Duration != time.Hour || n.LockMin.Duration != time.Minute ||
 		n.DayStart.Duration != 8*time.Hour || n.DayEnd.Duration != 17*time.Hour || n.Gap.Duration != 45*time.Minute ||
 		n.Midday.Duration != 13*time.Hour || n.CheckLong.Duration != 2*time.Hour || n.CheckUntasked.Duration != 20*time.Minute ||
 		n.StalledDays != 3 || n.QuietEnd.Duration != 0 {
@@ -256,6 +256,7 @@ func TestValidateNudges(t *testing.T) {
 		"negative gap":     func(n *Nudges) { n.Gap.Duration = -time.Minute },
 		"negative check":   func(n *Nudges) { n.CheckLong.Duration = -time.Minute },
 		"negative stalled": func(n *Nudges) { n.StalledDays = -1 },
+		"negative lock":    func(n *Nudges) { n.LockMin.Duration = -time.Minute },
 	} {
 		c := Default()
 		mod(&c.Nudges)

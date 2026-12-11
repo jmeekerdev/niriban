@@ -9,7 +9,7 @@ import (
 
 func TestAnswerAwayLogsTheTime(t *testing.T) {
 	id := AwayID(at(10, 0), at(10, 25))
-	ws, err := Answer(id, "people", "Sam: db access", at(10, 30))
+	ws, err := Answer(id, "people", Reply{Note: "Sam: db access"}, at(10, 30))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,16 +22,35 @@ func TestAnswerAwayLogsTheTime(t *testing.T) {
 	}
 	assertDismiss(t, ws[1], id, "people")
 
-	ws, _ = Answer(id, "meeting", "", at(10, 30))
+	ws, _ = Answer(id, "meeting", Reply{}, at(10, 30))
 	if ws[0].Data["meeting"] != true || ws[0].Data["label"] != "Meeting" {
 		t.Fatalf("meeting entry %+v", ws[0].Data)
+	}
+}
+
+func TestAnswerAwayWithPartOfTheTime(t *testing.T) {
+	id := AwayID(at(10, 0), at(11, 30))
+	ws, err := Answer(id, "meeting", Reply{Note: "Design review", Min: 60}, at(11, 35))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := ws[0].Data
+	if d["from_ms"] != at(10, 0).UnixMilli() || d["to_ms"] != at(11, 0).UnixMilli() || d["label"] != "Meeting: Design review" {
+		t.Fatalf("entry %+v", d)
+	}
+	ws, _ = Answer(id, "meeting", Reply{Min: 120}, at(11, 35)) // more than the absence: all of it
+	if ws[0].Data["to_ms"] != at(11, 30).UnixMilli() {
+		t.Fatalf("capped entry %+v", ws[0].Data)
+	}
+	if _, err := Answer(id, "meeting", Reply{Min: -5}, at(11, 35)); err == nil {
+		t.Fatal("negative minutes accepted")
 	}
 }
 
 func TestAnswerBreakOrIgnoreOnlyDismisses(t *testing.T) {
 	id := AwayID(at(10, 0), at(10, 25))
 	for _, c := range []string{"break", "ignore"} {
-		ws, err := Answer(id, c, "", at(10, 30))
+		ws, err := Answer(id, c, Reply{}, at(10, 30))
 		if err != nil || len(ws) != 1 {
 			t.Fatalf("%s: %+v %v", c, ws, err)
 		}
@@ -40,7 +59,7 @@ func TestAnswerBreakOrIgnoreOnlyDismisses(t *testing.T) {
 }
 
 func TestAnswerEndOfDay(t *testing.T) {
-	ws, err := Answer("eod:2026-12-10", "done", "", at(17, 5))
+	ws, err := Answer("eod:2026-12-10", "done", Reply{}, at(17, 5))
 	if err != nil || len(ws) != 1 {
 		t.Fatalf("%+v %v", ws, err)
 	}
@@ -48,7 +67,7 @@ func TestAnswerEndOfDay(t *testing.T) {
 }
 
 func TestAnswerUntaskedWithARule(t *testing.T) {
-	ws, err := Answer("untasked:1", "rule", "", at(10, 30))
+	ws, err := Answer("untasked:1", "rule", Reply{}, at(10, 30))
 	if err != nil || len(ws) != 1 {
 		t.Fatalf("%+v %v", ws, err)
 	}
@@ -59,15 +78,15 @@ func TestAnswerRejectsNonsense(t *testing.T) {
 	for _, a := range [][2]string{{"away:1-2", "dance"}, {"away:x", "break"}, {"away:5-2", "break"}, {"lunch:1", "done"},
 		{"eod:2026-12-10", "people"}, {"untasked:1", "task:not a key"}, {"long:1", "task:OPS-1"}, {"long:1", "rule"}, {"defer:1:3", "plan"},
 		{"untasked:x", "task:OPS-1"}, {"untasked:99999999999999", "task:OPS-1"}} {
-		if _, err := Answer(a[0], a[1], "", at(10, 30)); err == nil {
+		if _, err := Answer(a[0], a[1], Reply{}, at(10, 30)); err == nil {
 			t.Errorf("%v: no error", a)
 		}
 	}
 }
 
 func TestAnswerEventsPassTheSchema(t *testing.T) {
-	ws, _ := Answer(AwayID(at(10, 0), at(10, 25)), "people", "note", at(10, 30))
-	more, _ := Answer(fmt.Sprintf("untasked:%d", at(10, 0).UnixMilli()), "task:OPS-1", "", at(10, 30))
+	ws, _ := Answer(AwayID(at(10, 0), at(10, 25)), "people", Reply{Note: "note"}, at(10, 30))
+	more, _ := Answer(fmt.Sprintf("untasked:%d", at(10, 0).UnixMilli()), "task:OPS-1", Reply{}, at(10, 30))
 	for _, w := range append(ws, more...) {
 		e := event.Event{Source: w.Source, Kind: w.Kind, Data: w.Data}
 		if err := event.Validate(&e); err != nil {
@@ -90,7 +109,7 @@ func TestAnswersKeepTheLatestChoiceAndItsTime(t *testing.T) {
 
 func TestAnswerUntaskedCreditsTheTicketUpToNow(t *testing.T) {
 	id := fmt.Sprintf("untasked:%d", at(10, 0).UnixMilli())
-	ws, err := Answer(id, "task:OPS-7", "", at(10, 40))
+	ws, err := Answer(id, "task:OPS-7", Reply{}, at(10, 40))
 	if err != nil || len(ws) != 2 {
 		t.Fatalf("%+v %v", ws, err)
 	}
@@ -99,7 +118,7 @@ func TestAnswerUntaskedCreditsTheTicketUpToNow(t *testing.T) {
 		t.Fatalf("entry %+v", d)
 	}
 	assertDismiss(t, ws[1], id, "task:OPS-7")
-	if ws, _ := Answer(id, "ignore", "", at(10, 40)); len(ws) != 1 {
+	if ws, _ := Answer(id, "ignore", Reply{}, at(10, 40)); len(ws) != 1 {
 		t.Fatalf("ignore logs time: %+v", ws)
 	}
 }

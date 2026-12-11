@@ -44,6 +44,7 @@ type Nudges struct {
 	Enabled       bool     `toml:"enabled"`
 	AwayMin       Duration `toml:"away_min"` // ask about absences at least this long...
 	AwayMax       Duration `toml:"away_max"` // ...and no longer
+	LockMin       Duration `toml:"lock_min"` // after a lock, ask from this long with no upper limit; 0 treats locks like other absences
 	DayStart      Clock    `toml:"day_start"`
 	DayEnd        Clock    `toml:"day_end"` // the end-of-day review is offered from here
 	Gap           Duration `toml:"gap"`     // between check-ins and plan prompts
@@ -65,8 +66,8 @@ func (n Nudges) validate() error {
 		return errors.New("nudges.day_end must be after day_start")
 	case n.QuietEnd.Duration < n.QuietStart.Duration:
 		return errors.New("nudges.quiet_end must be after quiet_start")
-	case n.Gap.Duration < 0 || n.CheckLong.Duration < 0 || n.CheckUntasked.Duration < 0 || n.StalledDays < 0:
-		return errors.New("nudges: gap, check_long, check_untasked and stalled_days must not be negative")
+	case n.Gap.Duration < 0 || n.CheckLong.Duration < 0 || n.CheckUntasked.Duration < 0 || n.StalledDays < 0 || n.LockMin.Duration < 0:
+		return errors.New("nudges: gap, check_long, check_untasked, stalled_days and lock_min must not be negative")
 	}
 	return nil
 }
@@ -232,7 +233,7 @@ func Default() Config {
 			{"alacritty", "--working-directory", "{dir}"},
 			{"alacritty", "--working-directory", "{dir}", "-e", "sudo", "-iu", "{ai_user}", "--", "sh", "-c", `cd '{dir}' && exec "$SHELL" -l`},
 		}},
-		Nudges: Nudges{Enabled: true, AwayMin: Duration{5 * time.Minute}, AwayMax: Duration{time.Hour},
+		Nudges: Nudges{Enabled: true, AwayMin: Duration{5 * time.Minute}, AwayMax: Duration{time.Hour}, LockMin: Duration{time.Minute},
 			DayStart: Clock{8 * time.Hour}, DayEnd: Clock{17 * time.Hour}, Gap: Duration{45 * time.Minute},
 			Midday: Clock{13 * time.Hour}, CheckLong: Duration{2 * time.Hour}, CheckUntasked: Duration{20 * time.Minute},
 			StalledDays: 3},

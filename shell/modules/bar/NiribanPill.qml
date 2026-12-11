@@ -12,7 +12,7 @@ Item {
     readonly property bool meeting: cur?.meeting ?? false
     readonly property bool low: cur?.confidence === "low"
     readonly property color tone: !Niriban.connected ? Theme.warn : !cur ? Theme.muted : meeting ? Theme.bad : low ? Theme.info : Theme.good
-    readonly property real progress: Niriban.trackedSec / Math.max(1, Settings.s.dailyGoalHours * 3600)
+    readonly property real progress: Niriban.trackedSec / Math.max(1, Reminders.goalHours * 3600)
 
     implicitWidth: row.implicitWidth + Theme.px(20)
     implicitHeight: parent ? parent.height : Theme.px(30)

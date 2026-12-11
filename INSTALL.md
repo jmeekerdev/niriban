@@ -491,15 +491,53 @@ After that the app opens straight to the board. If the cookie is ever cleared, o
   windows as columns left to right, and says which template that ticket would really get. **Open KEY with this
   template** opens a saved template's workspace to try it. `jira.launch` from `config.toml` is shown read-only as
   the fallback.
+- **Reminders:** the daily goal and the reminders, shared with niriban-shell (see [Goal and reminders](#goal-and-reminders)).
+- **The top bar** shows what is being credited, or "Away since 10:42 · last on …" while you are away. It also has a
+  **Start timer** button (for example for a meeting away from the desk; a timer keeps crediting while you are locked
+  or asleep), today's total with a bar toward the daily goal, and the next timed reminder.
+
+### Goal and reminders
+
+The daemon keeps the daily goal and the reminders in `~/.config/niriban/reminders.toml`:
+
+- a break reminder after `break_after_min` (90) minutes of work, repeated every `break_repeat_min` (20); being away
+  `away_reset_min` (5) minutes counts as a break;
+- a reminder after `no_task_after_min` (45) minutes with no task (meetings count as a task);
+- reminders at set times, e.g. a stand-up at 09:45 on weekdays.
+
+Edit them on the web UI's **Reminders** page, in niriban-shell's settings, with `niriban reminders set`, or by hand;
+a change applies at once everywhere. Set a minutes value to 0 to turn that reminder off.
+
+```toml
+daily_goal_hours = 6.0
+break_after_min = 90
+break_repeat_min = 20
+away_reset_min = 5
+no_task_after_min = 45
+
+[[timed]]
+  at = "09:45"
+  text = "Stand-up"
+  days = [1, 2, 3, 4, 5]   # 0 is Sunday; leave out for every day
+  action = "today"         # optional: offer to open the day's plan
+```
+
+When a reminder is due, niriban-shell shows it as a notification. Without the shell, the web UI shows it at the
+top of the page. Click **Notify me** there and the browser also notifies you while the page is in the background,
+for prompts too. The page has to be open, as a tab or as an installed app. When niriban-shell is running, the
+browser doesn't notify, so nothing is shown twice. Reminders that fired show for 15 minutes in the state stream's
+`alerts`. Upgrading from a shell that kept these settings in `shell.json` moves them over once.
 
 ### Prompts
 
 niriban never asks while you are away, locked, in a meeting or in quiet hours. Two questions come when something
 happens:
 
-- **You were away 25m (10:00–10:25)** on your return from 5–60 minutes idle, locked or asleep during the working
-  day: **Drop-in / 1:1** or **Meeting** logs the span as that, **Break** and **Ignore** leave it uncredited. If you
-  were on a ticket before, **Resume** reopens its workspace. The question lapses 30 minutes after you return.
+- **You were away 25m (10:00–10:25)** on your return from 5–60 minutes idle or asleep during the working day, and
+  after every unlock of a minute or more however long it was (`lock_min`). **Drop-in / 1:1** or **Meeting** asks
+  for an optional title and how much of the time to log, counted from when you left, then logs it as
+  "Meeting: Design review". **Break** and **Ignore** leave it uncredited. If you were on a ticket before, **Resume**
+  reopens its workspace. The question lapses 30 minutes after you return.
 - **End of the day** after `day_end`, while today's plan still has open cards: **Review** opens the board's review,
   **Not today** dismisses it.
 
@@ -524,7 +562,7 @@ the gap) and **Not today** (no more of them today), and one you ignore is not re
   you work on it again.
 
 They show in the shell under the bar (hidden in Do Not Disturb) and at the top of the web UI. Answers are events,
-so a prompt answered in one place disappears everywhere; from a script, `niriban nudge answer ID CHOICE` with the
+so a prompt answered in one place disappears everywhere; from a script, `niriban nudge answer [-note TEXT] [-min N] ID CHOICE` with the
 `id` and a choice from the prompt in the state stream's `prompts`.
 
 ### Live state
@@ -545,7 +583,9 @@ niriban state --once      # the current state; without --once, a new line on eac
 
 `current` is `null` while you are away, idle or locked. It also carries `user` for another
 user's window, `meeting: true` during a call and `manual: true` for time you tracked yourself. `prompts`, when present,
-lists the open questions (see Prompts), each with its `id`, `kind` and the `choices` to answer with. The totals match `niriban today`. A line
+lists the open questions (see Prompts), each with its `id`, `kind` and the `choices` to answer with. `reminders` holds
+the goal and reminder settings, `upcoming` today's timed reminders still to come, `alerts` the reminders fired in the
+last 15 minutes, and `shell: true` means niriban-shell is attached (it sends `hello shell` on the socket). The totals match `niriban today`. A line
 is sent only when something changes: about a second after new events, and every 15 seconds
 while time is being credited.
 Attribution can be revised: an idle period found later removes time that the stream showed earlier.
@@ -589,6 +629,7 @@ finish_on_done       = true                # Done on the board moves the ticket 
 enabled              = true
 away_min             = "5m"                # ask about absences this long...
 away_max             = "1h0m0s"            # ...up to this long
+lock_min             = "1m0s"              # after an unlock: ask from this long, with no upper limit (0 = as above)
 day_start            = "08:00"             # absences are asked about only between these
 day_end              = "17:00"             # the end-of-day review is offered from here
 gap                  = "45m0s"             # between check-ins and plan prompts
@@ -633,6 +674,8 @@ run after the rules in `config.toml`, so a config managed by Nix or home-manager
 |---|---|
 | `~/.config/niriban/config.toml` | configuration |
 | `~/.config/niriban/rules.toml` | label rules from the web UI's Rules page |
+| `~/.config/niriban/reminders.toml` | daily goal and reminders |
+| `~/.local/share/niriban/reminders.json` | which reminders fired, so a restart doesn't repeat them |
 | `~/.config/niriban/templates/*.toml` | ticket workspace templates |
 | `~/.config/niriban/token` | extension bearer token (0600) |
 | `~/.config/niriban/web-token` | web UI sign-in token (0600) |
@@ -657,7 +700,8 @@ run after the rules in `config.toml`, so a config managed by Nix or home-manager
   can't reach systemd-logind (or elogind) on the system bus, or you have no
   graphical session. Away time from suspend is then inferred from gaps instead.
   Lock events also need a screen locker that reports the lock to logind
-  (`LockedHint`). If yours doesn't, locks show up only as idle time.
+  (`LockedHint`). niriban-shell's lock screen does. With other lockers that
+  don't, locks show up only as idle time.
 - **`extension endpoint: connection refused`**: the daemon isn't running,
   or another program holds the port. Change `http_addr` and the port in the
   extension options to match.

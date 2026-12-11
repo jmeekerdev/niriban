@@ -6,6 +6,7 @@ import QtQuick.Effects
 import qs.services
 import qs.components
 import "../../lib/format.mjs" as F
+import "../../lib/lock.mjs" as L
 
 // What a lock surface shows: a large clock, the password pill, a niriban day summary and power actions.
 Item {
@@ -49,16 +50,29 @@ Item {
         y: parent.height * 0.2
         spacing: Theme.px(6)
 
-        Txt {
+        RowLayout {
             Layout.alignment: Qt.AlignHCenter
-            text: Qt.formatTime(clock.date, Settings.s.clock24 ? "HH:mm" : "h:mm")
-            font.pixelSize: Theme.px(120)
-            font.weight: Font.Light
-            font.features: { "tnum": 1 }
+            readonly property var clk: L.clockPattern(Settings.s)
+            readonly property var parts: L.splitClock(Qt.formatTime(clock.date, clk.pattern), clk.split)
+            spacing: Theme.px(10)
+            Txt {
+                text: parent.parts.time
+                font.pixelSize: Theme.px(120)
+                font.weight: Font.Light
+                font.features: { "tnum": 1 }
+            }
+            Txt {
+                visible: parent.parts.suffix !== ""
+                Layout.alignment: Qt.AlignBaseline
+                text: parent.parts.suffix
+                font.pixelSize: Theme.px(36)
+                font.weight: Font.Light
+                color: Theme.subtext
+            }
         }
         Txt {
             Layout.alignment: Qt.AlignHCenter
-            text: Qt.formatDate(clock.date, "dddd, d MMMM")
+            text: Qt.formatDate(clock.date, L.lockDate(Settings.s.dateFormat))
             font.pixelSize: Theme.fontXl
             color: Theme.subtext
         }
@@ -165,7 +179,18 @@ Item {
         }
     }
 
-    // Bottom bar: niriban day summary, battery and power actions.
+    // Bottom left: niriban widgets (paused item, today and goal, what's next), each switchable in Settings.
+    LockWidgets {
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.margins: Theme.px(28)
+        anchors.bottomMargin: Theme.px(28) + Theme.px(44) + Theme.px(12)
+        width: Math.min(Theme.px(520), parent.width * 0.4)
+        visible: root.main
+        paused: root.lock.paused
+    }
+
+    // Bottom bar: day summary, battery and power actions.
     RowLayout {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
@@ -175,16 +200,23 @@ Item {
         spacing: Theme.px(10)
 
         Glass {
-            visible: Niriban.connected
-            implicitWidth: summary.implicitWidth + Theme.px(32)
+            id: day
+            visible: Niriban.connected && Settings.s.lockShowDay
+            implicitWidth: summary.implicitWidth + Theme.px(28)
             implicitHeight: Theme.px(44)
             radius: height / 2
+            readonly property var g: L.goal(Niriban.trackedSec, Reminders.goalHours)
             RowLayout {
                 id: summary
                 anchors.centerIn: parent
                 spacing: Theme.px(10)
-                Icon { name: "target"; color: Theme.accent; size: Theme.px(16) }
+                Ring { implicitWidth: Theme.px(22); implicitHeight: implicitWidth; thickness: Theme.px(4); value: day.g.value }
                 Txt { text: "Today " + F.dur(Niriban.trackedSec); font.weight: Font.DemiBold; font.pixelSize: Theme.fontSm }
+                Txt {
+                    text: day.g.left > 0 ? "· " + F.dur(day.g.left) + " to goal" : "· goal met"
+                    color: Theme.subtext
+                    font.pixelSize: Theme.fontSm
+                }
                 Txt { text: Niriban.today.contexts.length ? "· mostly " + Niriban.today.contexts[0].name : ""; color: Theme.subtext; font.pixelSize: Theme.fontSm }
             }
         }

@@ -38,7 +38,7 @@ ShellRoot {
     }
 
     // Singletons start lazily; these run in the background from the start.
-    Component.onCompleted: [Reminders.mem, Placement.known, Session.locked, Notifs.unread]
+    Component.onCompleted: [Reminders.seen, Placement.known, Session.locked, Notifs.unread]
 
     // `qs -c niriban ipc call shell <function>`; bind these to keys in niri's config.
     IpcHandler {

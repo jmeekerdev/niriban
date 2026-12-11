@@ -19,10 +19,13 @@
     <a href="#review" data-view="review">Review</a>
     <a href="#rules" data-view="rules">Rules</a>
     <a href="#templates" data-view="templates">Templates</a>
+    <a href="#reminders" data-view="reminders">Reminders</a>
   </nav>
   <div id="now" class="now" aria-live="polite"></div>
 </header>
+<div id="starter" class="prompts" hidden></div>
 <div id="prompts" class="prompts" aria-live="polite"></div>
+<div id="alerts" class="prompts" aria-live="polite"></div>
 <main>
   <section id="board-view" class="board" aria-label="Board"></section>
   <section id="day-view" class="day" aria-label="Day" hidden></section>
@@ -30,6 +33,7 @@
   <section id="review-view" class="review-view" aria-label="End-of-day review" hidden></section>
   <section id="rules-view" class="day rules" aria-label="Rules" hidden></section>
   <section id="templates-view" class="day templates" aria-label="Templates" hidden></section>
+  <section id="reminders-view" class="day reminders" aria-label="Goal and reminders" hidden></section>
 </main>
 <div id="toast" class="toast" role="status" hidden></div>
 </body>

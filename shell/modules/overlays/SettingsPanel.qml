@@ -116,14 +116,23 @@ Overlay {
                                 }
                             }
                             Row2 { label: "Window title"; Toggle { checked: root.s.showWindowTitle; onToggled: v => root.s.showWindowTitle = v } }
-                            Row2 { label: "Daily goal"; Stepper { value: root.s.dailyGoalHours; step: 0.5; min: 1; max: 14; suffix: "h"; onChanged: v => root.s.dailyGoalHours = v } }
+                            Row2 { label: "Daily goal"; Stepper { value: Reminders.goalHours; step: 0.5; min: 1; max: 14; suffix: "h"; onChanged: v => Reminders.set({ goal_hours: v }) } }
+                        }
+
+                        Group {
+                            title: "Lock screen"
+                            Row2 { label: "Show seconds"; Toggle { checked: root.s.lockSeconds; onToggled: v => root.s.lockSeconds = v } }
+                            Row2 { label: "Show the paused item"; Toggle { checked: root.s.lockShowPaused; onToggled: v => root.s.lockShowPaused = v } }
+                            Row2 { label: "Show today and goal"; Toggle { checked: root.s.lockShowDay; onToggled: v => root.s.lockShowDay = v } }
+                            Row2 { label: "Show what's next"; Toggle { checked: root.s.lockShowUpcoming; onToggled: v => root.s.lockShowUpcoming = v } }
                         }
 
                         Group {
                             title: "Reminders"
-                            Row2 { label: "Break after"; Stepper { value: root.s.breakAfterMin; step: 15; max: 240; suffix: "m"; zeroText: "Off"; onChanged: v => root.s.breakAfterMin = v } }
-                            Row2 { label: "Repeat break every"; Stepper { value: root.s.breakRepeatMin; step: 5; min: 5; max: 120; suffix: "m"; onChanged: v => root.s.breakRepeatMin = v } }
-                            Row2 { label: "No task for"; Stepper { value: root.s.unassignedAfterMin; step: 15; max: 240; suffix: "m"; zeroText: "Off"; onChanged: v => root.s.unassignedAfterMin = v } }
+                            Row2 { label: "Break after"; Stepper { value: Reminders.cfg.break_after_min; step: 15; max: 240; suffix: "m"; zeroText: "Off"; onChanged: v => Reminders.set({ break_after_min: v }) } }
+                            Row2 { label: "Repeat break every"; Stepper { value: Reminders.cfg.break_repeat_min; step: 5; min: 5; max: 120; suffix: "m"; onChanged: v => Reminders.set({ break_repeat_min: v }) } }
+                            Row2 { label: "Away counts as a break after"; Stepper { value: Reminders.cfg.away_reset_min; step: 1; max: 60; suffix: "m"; onChanged: v => Reminders.set({ away_reset_min: v }) } }
+                            Row2 { label: "No task for"; Stepper { value: Reminders.cfg.no_task_after_min; step: 15; max: 240; suffix: "m"; zeroText: "Off"; onChanged: v => Reminders.set({ no_task_after_min: v }) } }
                             TimedList { Layout.fillWidth: true }
                         }
 
@@ -230,7 +239,7 @@ Overlay {
     component TimedList: ColumnLayout {
         spacing: Theme.px(6)
         Repeater {
-            model: root.s.timedReminders
+            model: Reminders.cfg.timed
             RowLayout {
                 required property var modelData
                 required property int index
@@ -240,7 +249,7 @@ Overlay {
                 Txt { text: (modelData.days ?? []).length === 5 ? "Weekdays" : (modelData.days ? "Some days" : "Daily"); color: Theme.muted; font.pixelSize: Theme.fontXs }
                 IconButton {
                     icon: "trash"; iconSize: Theme.px(14); implicitHeight: Theme.px(24)
-                    onClicked: { const l = root.s.timedReminders.slice(); l.splice(index, 1); root.s.timedReminders = l; }
+                    onClicked: { const l = Reminders.cfg.timed.slice(); l.splice(index, 1); Reminders.set({ timed: l }); }
                 }
             }
         }
@@ -271,7 +280,7 @@ Overlay {
                 active: true
                 onClicked: {
                     if (!/^\d\d:\d\d$/.test(at.text) || !what.text.trim()) return;
-                    root.s.timedReminders = root.s.timedReminders.concat([{ at: at.text, text: what.text.trim(), days: [1, 2, 3, 4, 5] }]);
+                    Reminders.set({ timed: Reminders.cfg.timed.concat([{ at: at.text, text: what.text.trim(), days: [1, 2, 3, 4, 5] }]) });
                     what.text = "";
                 }
             }

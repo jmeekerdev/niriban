@@ -3,6 +3,7 @@ import Quickshell.Wayland
 import Quickshell.Services.Pam
 import QtQuick
 import qs.services
+import "../../lib/lock.mjs" as L
 
 // Session lock (ext-session-lock): every monitor gets a surface; one shared password entry checked with PAM.
 Scope {
@@ -12,7 +13,19 @@ Scope {
     property bool busy: false
     property string error: ""
     property int failures: 0
+    // What niriban was crediting when the screen locked; locked time is away, so it stays paused until unlock.
+    property var paused: null
     signal failed()
+
+    function freeze() {
+        const maxAge = Math.max(Settings.s.lockAfterMin, 5) * 60 + 120;
+        paused = L.snapshot(Niriban.current, Niriban.currentSec, Niriban.last, Date.now(), maxAge);
+    }
+    Connections {
+        target: Session
+        function onLockedChanged() { if (Session.locked) root.freeze(); }
+    }
+    Component.onCompleted: if (Session.locked) freeze()
 
     function submit() {
         if (busy || password === "") return;

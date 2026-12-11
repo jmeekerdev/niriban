@@ -2,6 +2,7 @@ pragma Singleton
 import Quickshell
 import Quickshell.Io
 import QtQuick
+import "../lib/nudge.mjs" as N
 
 // niriban's live state stream (state.sock) plus on-demand timeline segments from the CLI.
 Singleton {
@@ -24,6 +25,8 @@ Singleton {
     readonly property real drift: current ? Math.max(0, (now - receivedAt) / 1000) : 0
     readonly property int currentSec: current ? current.sec + drift : 0
     readonly property int trackedSec: today.tracked_sec + drift
+    // The item credited just before the latest update, so the lock can show it even if idle ended it first.
+    property var last: null
 
     property var segments: []
     property bool loadingSegments: false
@@ -42,13 +45,19 @@ Singleton {
         onConnectionStateChanged: {
             if (!connected) {
                 retry.start();
+                return;
             }
+            // Tells the daemon a shell is attached, so the web UI leaves prompts and reminders to it.
+            write("hello shell\n");
+            flush();
         }
         onError: retry.start()
         parser: SplitParser {
             onRead: line => {
                 try {
-                    root.state = JSON.parse(line);
+                    const next = JSON.parse(line);
+                    if (root.current) root.last = Object.assign({}, root.current, { sec: root.currentSec, at: root.now });
+                    root.state = next;
                     root.receivedAt = Date.now();
                     root.now = root.receivedAt;
                 } catch (e) {
@@ -116,11 +125,12 @@ Singleton {
     property var answered: []
 
     // answer sends a choice from the prompt, first opening the web view it names (the review, the day, the board).
-    function answer(id, choice) {
+    // note and min (of full minutes) carry an absence's title and the part of it to log.
+    function answer(id, choice, note, min, full) {
         answered = answered.concat([id]);
         if (choice.open)
             run(["web", "-open", "-view", choice.open]);
-        run(["nudge", "answer", id, choice.id]);
+        run(N.answerArgs(id, choice.id, note ?? "", min ?? 0, full ?? 0));
     }
 
     // run starts a fire-and-forget niriban command; each gets its own process so none is dropped.

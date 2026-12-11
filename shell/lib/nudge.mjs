@@ -31,3 +31,16 @@ export function promptView(p, hm) {
   return Object.assign(v, { choices,
     resume: r ? { text: `Before that: ${r.task || r.label} · ${dur(r.sec)}`, key: ticket.test(r.task ?? "") ? r.task : "" } : null });
 }
+
+// asksDetails is true for answers that log an absence, which take a title and a length before sending.
+export function asksDetails(p, choice) {
+  return p.kind === "away" && (choice.id === "meeting" || choice.id === "people");
+}
+
+// answerArgs builds `niriban nudge answer`; min is sent only when shorter than the whole absence (full).
+export function answerArgs(id, choice, note = "", min = 0, full = 0) {
+  const args = ["nudge", "answer"];
+  if (note.trim()) args.push("-note", note.trim());
+  if (min > 0 && min < full) args.push("-min", String(min));
+  return args.concat([id, choice]);
+}

@@ -1,6 +1,7 @@
 package live
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -20,18 +21,31 @@ type Hub struct {
 	mu      sync.Mutex
 	line    []byte // latest published line, newline-terminated
 	key     []byte // line without its timestamp, to detect real changes
+	last    State
+	shells  int // connections that said they are niriban-shell
 	clients map[chan []byte]struct{}
 }
+
+// shellHello is the line niriban-shell sends on connecting, so the state can say it is attached.
+const shellHello = "hello shell"
 
 func NewHub() *Hub { return &Hub{clients: map[chan []byte]struct{}{}} }
 
 // Publish sends s to every client unless only its timestamp changed; it reports whether it sent.
 func (h *Hub) Publish(s State) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.last = s
+	return h.send()
+}
+
+// send publishes the last state with the shell flag; the caller holds mu.
+func (h *Hub) send() bool {
+	s := h.last
+	s.Shell = h.shells > 0
 	line, _ := json.Marshal(s)
 	s.At = time.Time{}
 	key, _ := json.Marshal(s)
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	if bytes.Equal(key, h.key) {
 		return false
 	}
@@ -99,6 +113,31 @@ func (h *Hub) Serve(ctx context.Context, ln net.Listener) error {
 			continue
 		}
 		go h.stream(ctx, conn, c)
+		go h.listen(conn)
+	}
+}
+
+// listen reads what a client sends until it closes; only the shell's hello means anything.
+func (h *Hub) listen(conn net.Conn) {
+	shell := false
+	sc := bufio.NewScanner(conn)
+	for sc.Scan() {
+		if sc.Text() == shellHello && !shell {
+			shell = true
+			h.shell(1)
+		}
+	}
+	if shell {
+		h.shell(-1)
+	}
+}
+
+func (h *Hub) shell(delta int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.shells += delta
+	if h.line != nil {
+		h.send()
 	}
 }
 

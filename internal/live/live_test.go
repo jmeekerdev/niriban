@@ -14,6 +14,7 @@ import (
 	"github.com/jmeekerdev/niriban/internal/config"
 	"github.com/jmeekerdev/niriban/internal/event"
 	"github.com/jmeekerdev/niriban/internal/nudge"
+	"github.com/jmeekerdev/niriban/internal/remind"
 )
 
 var day = time.Date(2026, 12, 7, 0, 0, 0, 0, time.Local)
@@ -231,5 +232,75 @@ func TestNoNudgesUnlessEnabled(t *testing.T) {
 	tr.Add(focus(at(9, 0), "foot", "zsh"))
 	if s := tr.State(at(17, 5)); s.Prompts != nil {
 		t.Fatalf("prompts %+v", s.Prompts)
+	}
+}
+
+func TestStateCarriesGoalAndReminders(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "reminders.toml")
+	s := remind.Defaults()
+	s.GoalHours, s.BreakAfterMin = 7, 30
+	s.Timed = []remind.Timed{{At: "16:00", Text: "Timesheet"}}
+	remind.Save(path, s)
+	e, err := remind.Open(path, filepath.Join(dir, "mem.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := tracker(t)
+	tr.Remind(e)
+	tr.Add(beats(at(9, 0), at(10, 0))...)
+	tr.Add(focus(at(9, 0), "foot", "zsh"))
+	for m := 0; m <= 35; m += 5 {
+		tr.State(at(9, m))
+	}
+	st := tr.State(at(9, 36))
+	if st.Reminders == nil || st.Reminders.GoalHours != 7 {
+		t.Fatalf("reminders %+v", st.Reminders)
+	}
+	if len(st.Upcoming) != 1 || st.Upcoming[0].Text != "Timesheet" {
+		t.Fatalf("upcoming %+v", st.Upcoming)
+	}
+	if len(st.Alerts) != 1 || st.Alerts[0].Kind != "break" {
+		t.Fatalf("alerts %+v", st.Alerts)
+	}
+}
+
+func TestHubMarksAttachedShell(t *testing.T) {
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(t.TempDir(), "s"), Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h := NewHub()
+	h.Publish(State{Day: "d"})
+	go h.Serve(ctx, ln)
+	lines, stop, _ := h.Subscribe()
+	defer stop()
+	next := func() State {
+		select {
+		case l := <-lines:
+			var s State
+			json.Unmarshal(l, &s)
+			return s
+		case <-time.After(2 * time.Second):
+			t.Fatal("no line")
+		}
+		return State{}
+	}
+	if next().Shell {
+		t.Fatal("no shell yet")
+	}
+	conn, err := net.Dial("unix", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Write([]byte("hello shell\n"))
+	if !next().Shell {
+		t.Fatal("shell should be marked once it says hello")
+	}
+	conn.Close()
+	if next().Shell {
+		t.Fatal("shell should be gone once it disconnects")
 	}
 }

@@ -27,6 +27,7 @@ var commands = map[string]command{
 	"nudge":      {"answer a prompt (an absence, the end-of-day review)", runNudge},
 	"jira":       {"list, search and create tickets; open a workspace for one", runJira},
 	"worklog":    {"review the day's ticket time and log it to Jira", runWorklog},
+	"reminders":  {"show or set the daily goal and reminders (JSON)", runReminders},
 	"state":      {"stream live state as JSON lines (-once for one)", runState},
 	"web":        {"print (or -open) the link that signs a browser in to the web UI", runWeb},
 	"version":    {"print the version", func([]string) error { fmt.Println(version); return nil }},

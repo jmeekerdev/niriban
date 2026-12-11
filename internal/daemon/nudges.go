@@ -20,7 +20,7 @@ const (
 // nudgeConfig turns the [nudges] settings into package nudge's terms.
 func (d *Daemon) nudgeConfig() nudge.Config {
 	n := d.Config.Nudges
-	return nudge.Config{AwayMin: n.AwayMin.Duration, AwayMax: n.AwayMax.Duration, Fresh: nudgeFresh,
+	return nudge.Config{AwayMin: n.AwayMin.Duration, AwayMax: n.AwayMax.Duration, LockMin: n.LockMin.Duration, Fresh: nudgeFresh,
 		DayStart: n.DayStart.Duration, DayEnd: n.DayEnd.Duration, Gap: n.Gap.Duration,
 		QuietStart: n.QuietStart.Duration, QuietEnd: n.QuietEnd.Duration, Midday: n.Midday.Duration,
 		Long: n.CheckLong.Duration, Untasked: n.CheckUntasked.Duration, StalledDays: n.StalledDays}

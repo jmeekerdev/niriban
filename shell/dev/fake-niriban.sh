@@ -9,6 +9,11 @@ if [ "$1" = nudge ] || [ "$1" = web ]; then
   printf '%s\n' "$*" >> "$XDG_RUNTIME_DIR/nudge.log"
   exit 0
 fi
+if [ "$1" = reminders ]; then
+  printf '%s\n' "$*" >> "$XDG_RUNTIME_DIR/reminders.log"
+  [ $# = 1 ] && echo '{"goal_hours":6,"break_after_min":90,"break_repeat_min":20,"away_reset_min":5,"no_task_after_min":45,"timed":[],"saved":false}'
+  exit 0
+fi
 if [ "$1" = jira ]; then
   shift
   printf '%s\n' "$*" >> "$XDG_RUNTIME_DIR/jira.log"

@@ -136,6 +136,11 @@ a.chip.jira:hover { background: var(--accent2); color: var(--on-accent); }
 .prompt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--radius);
   background: var(--surface); border: 1px solid var(--accent); }
 .prompt > span { margin-right: auto; }
+.prompt-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.prompt-form input { background: var(--base); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; color: inherit; font: inherit; }
+.prompt-form input[type=text] { min-width: 220px; }
+.prompt-form input[type=number] { width: 72px; }
+.prompt-of { color: var(--muted); font-size: .9em; }
 .review-view { max-width: 760px; margin: 0 auto; padding: var(--gap); }
 .review { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 8px; margin: 12px 0 18px; }
 .review-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius); background: var(--surface); }
@@ -238,3 +243,37 @@ a.btn.primary { color: var(--on-accent); }
 .tcol code { font-size: 11px; color: var(--muted); }
 .columns .empty { flex: 1; }
 @media (max-width: 800px) { .tpl { grid-template-columns: 1fr; } .tpl-edit .grid { grid-template-columns: 1fr; } }
+
+/* goal, start timer, reminders */
+.now .today { display: inline-flex; align-items: center; gap: 6px; }
+.goal { display: inline-block; width: 64px; height: 6px; border-radius: 3px; background: var(--surface-hi); overflow: hidden; }
+.goal > span { display: block; height: 100%; background: var(--accent2); }
+.goal.met > span { background: var(--good); }
+.chip.next { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 22vw; }
+.prompt-form .check, .timed .check { display: inline-flex; align-items: center; gap: 5px; color: var(--subtext); font-size: .9em; }
+.prompt-form input.task { min-width: 160px; }
+.prompt.alert { border-color: var(--accent2); }
+.prompt.alert.break { border-color: var(--good); }
+.prompt.alert.notask { border-color: var(--warn); }
+.prompt.alert > span { margin-right: auto; color: var(--subtext); }
+.reminders { max-width: 820px; }
+.reminders h2 { margin: 0 0 4px; }
+.reminders .note { color: var(--muted); font-size: 13px; }
+.reminders .error { color: var(--bad); }
+.rem-group { background: var(--base); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; margin: 12px 0; }
+.rem-group h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--subtext); }
+.rem-group .field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.rem-group .field > span:first-child { min-width: 240px; }
+.rem-group .unit { color: var(--subtext); }
+.rem-group .hint { color: var(--muted); font-size: 12px; flex-basis: 100%; padding-left: 248px; }
+.rem-group input { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px; color: inherit; font: inherit; }
+.rem-group input[type=number] { width: 80px; }
+.timed-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.timed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.timed input.text { flex: 1; min-width: 200px; }
+.days { display: inline-flex; gap: 2px; }
+.day-toggle { width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.day-toggle.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.reminders .actions { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 700px) { .rem-group .field > span:first-child { min-width: 0; } .rem-group .hint { padding-left: 0; } }
+#starter .prompt > span { margin-right: 0; }

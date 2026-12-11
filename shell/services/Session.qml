@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
+import "../lib/lock.mjs" as L
 
 // Lock, suspend, logout, reboot, power off and shell restart; idle lock; logind Lock/Unlock/PrepareForSleep.
 Singleton {
@@ -17,7 +18,11 @@ Singleton {
     readonly property string lockState: secure ? "secure" : locked ? "pending" : "unlocked"
 
     // A shell restarted after crashing while locked must lock again; niri stays locked without a locker.
-    onLockedChanged: lockMark.setText(locked ? "locked\n" : "")
+    onLockedChanged: {
+        lockMark.setText(locked ? "locked\n" : "");
+        // logind's LockedHint lets the niriban daemon record the lock at once, not only after the idle timeout.
+        if (!Quickshell.env("NIRIBAN_SHELL_NOLOGIND")) Quickshell.execDetached(L.lockedHint(sessionPath, locked));
+    }
     FileView {
         id: lockMark
         path: (Quickshell.env("XDG_RUNTIME_DIR") ?? "/tmp") + "/niriban-shell-locked"

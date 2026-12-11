@@ -12,7 +12,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 shell=$(dirname "$here")
 : "${HL:=${TMPDIR:-/tmp}/niriban-shell-headless}"
 : "${OUT:=$HL/shots}"
-export NIRIBAN_SHELL_NOGRAB=1
+export NIRIBAN_SHELL_NOGRAB=1 NIRIBAN_SHELL_NOLOGIND=1  # NOLOGIND: never set the real session's LockedHint
 export XDG_RUNTIME_DIR=$HL/run XDG_CONFIG_HOME=$HL/config XDG_STATE_HOME=$HL/state XDG_CACHE_HOME=$HL/cache
 export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=${WLR_RENDERER:-pixman}
 export NIRI_SOCKET=$HL/run/niri.sock NIRIBAN_BIN=$here/fake-niriban.sh

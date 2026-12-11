@@ -25,6 +25,7 @@ import (
 	"github.com/jmeekerdev/niriban/internal/jira"
 	"github.com/jmeekerdev/niriban/internal/live"
 	"github.com/jmeekerdev/niriban/internal/niriws"
+	"github.com/jmeekerdev/niriban/internal/remind"
 	"github.com/jmeekerdev/niriban/internal/store"
 	"github.com/jmeekerdev/niriban/internal/web"
 )
@@ -42,9 +43,10 @@ type Daemon struct {
 }
 
 const (
-	queueSize  = 4096
-	stateTick  = 15 * time.Second
-	nudgeFresh = 30 * time.Minute // ask about an absence only this soon after it ends
+	queueSize     = 4096
+	stateTick     = 15 * time.Second
+	nudgeFresh    = 30 * time.Minute // ask about an absence only this soon after it ends
+	remindersPoll = time.Second
 )
 
 // Run serves until ctx ends. It returns an error only if startup fails.
@@ -73,6 +75,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 	if d.Config.Nudges.Enabled {
 		tracker.Nudge(d.nudgeConfig(), d.nudgeSources(st))
 	}
+	reminders, err := remind.Open(d.Paths.RemindersFile(), d.Paths.RemindersMemory())
+	if err != nil {
+		d.Log.Warn("reminders file unreadable; using defaults", "err", err)
+	}
+	tracker.Remind(reminders)
 	hub := live.NewHub()
 	stateLn, err := ingest.Listen(ingest.SocketSpec{Path: d.Paths.StateSocket(), Mode: 0o600, DirMode: 0o700})
 	if err != nil {
@@ -84,7 +91,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		return fmt.Errorf("user socket: %w", err)
 	}
 	sharedLn := d.listenShared()
-	httpSrv, httpLn, err := d.listenHTTP(in, d.webServer(st, hub, opt, in, tracker.Refresh))
+	httpSrv, httpLn, err := d.listenHTTP(in, d.webServer(st, hub, opt, in, reminders, tracker.Refresh))
 	if err != nil {
 		userLn.Close()
 		stateLn.Close()
@@ -142,6 +149,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	lw := &logind.Watcher{Address: d.LogindAddress, UID: os.Getuid(), Log: d.Log}
 	spawn(func() { lw.Run(ctx, events) })
 	spawn(func() { d.heartbeat(ctx, events) })
+	spawn(func() { d.watchReminders(ctx, reminders, tracker.Refresh) })
 	spawn(func() { d.retention(ctx, st) })
 
 	d.Log.Info("niriban daemon started", "user_socket", d.Paths.UserSocket(), "shared", sharedLn != nil, "http", httpLn != nil)
@@ -156,6 +164,26 @@ func (d *Daemon) Run(ctx context.Context) error {
 	<-writerDone
 	d.Log.Info("niriban daemon stopped")
 	return nil
+}
+
+// watchReminders picks up edits to reminders.toml made outside the web UI, e.g. by niriban-shell or by hand.
+func (d *Daemon) watchReminders(ctx context.Context, e *remind.Engine, refresh func()) {
+	t := time.NewTicker(remindersPoll)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			changed, err := e.Reload()
+			if err != nil {
+				d.Log.Warn("reminders file unreadable; keeping the last good one", "err", err)
+			}
+			if changed {
+				refresh()
+			}
+		}
+	}
 }
 
 // tidyWorkspaces drops the name of a ticket workspace once its last window closes, so Niri removes it.
@@ -223,8 +251,8 @@ func splitHTTP(extension, ui http.Handler) http.Handler {
 }
 
 // webServer prepares the web UI; its token is filled in when the HTTP listener starts.
-func (d *Daemon) webServer(st *store.Store, hub *live.Hub, opt *attrib.Options, in *ingest.Ingester, refresh func()) *web.Server {
-	ui := &web.Server{Store: st, Hub: hub, Opt: opt, Addr: d.Config.HTTPAddr, Now: time.Now, Log: d.Log,
+func (d *Daemon) webServer(st *store.Store, hub *live.Hub, opt *attrib.Options, in *ingest.Ingester, rem *remind.Engine, refresh func()) *web.Server {
+	ui := &web.Server{Store: st, Hub: hub, Opt: opt, Addr: d.Config.HTTPAddr, Now: time.Now, Log: d.Log, Reminders: rem,
 		RulesFile: d.Paths.RulesFile(), FixedRules: d.Config.Rules, UserRules: d.Config.UserRules, OnRules: refresh,
 		TemplatesDir: d.Paths.TemplatesDir(), JiraConfig: d.Config.Jira,
 		MinReport: time.Duration(d.Config.MinReportMinutes) * time.Minute,

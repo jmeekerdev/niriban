@@ -18,6 +18,7 @@ import (
 	"github.com/jmeekerdev/niriban/internal/jira"
 	"github.com/jmeekerdev/niriban/internal/live"
 	"github.com/jmeekerdev/niriban/internal/nudge"
+	"github.com/jmeekerdev/niriban/internal/remind"
 	"github.com/jmeekerdev/niriban/internal/store"
 	"github.com/jmeekerdev/niriban/internal/web"
 )
@@ -45,6 +46,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:47399", "listen address")
 	dir := flag.String("dir", "", "data directory (default: a new temp dir)")
 	nudges := flag.Bool("nudges", false, "seed an absence and a working day that has just ended, to show both prompts")
+	alerts := flag.Bool("alerts", false, "a timed reminder due now and one a minute from now, to show reminders and notifications")
 	planNudges := flag.Bool("plan-nudges", false, "ask about the task carried over four days (the deferral prompt)")
 	flag.Parse()
 	if *dir == "" {
@@ -79,16 +81,35 @@ func main() {
 	} else if *planNudges {
 		seedPlanNudges(tr, add, st)
 	}
+	rem, err := remind.Open(filepath.Join(*dir, "reminders.toml"), filepath.Join(*dir, "reminders.json"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if *alerts {
+		seedAlerts(rem)
+	}
+	tr.Remind(rem)
 	go live.Run(context.Background(), tr, hub, 5*time.Second)
 
 	srv := &web.Server{Store: st, Hub: hub, Opt: opt, MinReport: time.Minute, Jira: fakeJira{}, FinishTickets: true, Token: "dev", Addr: *addr,
-		Now: time.Now, Log: slog.Default(), RulesFile: filepath.Join(*dir, "rules.toml"), OnRules: tr.Refresh,
+		Now: time.Now, Log: slog.Default(), RulesFile: filepath.Join(*dir, "rules.toml"), OnRules: tr.Refresh, Reminders: rem,
 		FixedRules: cfg.Rules, UserRules: cfg.UserRules,
 		TemplatesDir: filepath.Join(*dir, "templates"), JiraConfig: devJira(),
 		Open: func(key, tpl string) { log.Printf("would open workspace %s (template %q)", key, tpl) },
 		Emit: func(w event.Wire) error { add(event.FromWire(w, os.Getuid(), time.Now())); return nil }}
 	fmt.Printf("http://%s/login?t=dev  (data in %s)\n", *addr, *dir)
 	log.Fatal(http.ListenAndServe(*addr, srv.Handler()))
+}
+
+func seedAlerts(e *remind.Engine) {
+	s := e.Settings()
+	now := time.Now()
+	s.Timed = []remind.Timed{{At: now.Format("15:04"), Text: "Stand-up in 5 minutes"},
+		{At: now.Add(time.Minute).Format("15:04"), Text: "Fill in the timesheet", Action: "today"},
+		{At: now.Add(3 * time.Hour).Format("15:04"), Text: "Wrap up"}}
+	if err := e.Save(s); err != nil {
+		log.Fatal(err)
+	}
 }
 
 // devJira mirrors the default launch list, with an AI user so every entry shows.
@@ -183,7 +204,7 @@ func seedWindows(add func(...event.Event)) {
 func seedNudges(tr *live.Tracker, add func(...event.Event), st *store.Store) {
 	now := time.Now()
 	mid := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	tr.Nudge(nudge.Config{AwayMin: 5 * time.Minute, AwayMax: time.Hour, Fresh: 30 * time.Minute,
+	tr.Nudge(nudge.Config{AwayMin: 5 * time.Minute, AwayMax: time.Hour, LockMin: time.Minute, Fresh: 30 * time.Minute,
 		DayEnd: now.Add(-35 * time.Minute).Sub(mid)}, live.Sources{Plan: func(day string) []nudge.PlanTask {
 		n, _ := st.OpenPlanned(context.Background(), day)
 		return make([]nudge.PlanTask, n) // only the count of open tasks matters after the day ends

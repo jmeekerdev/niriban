@@ -4,6 +4,7 @@ package nudge
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 // Config bounds when prompts may appear; clock times are offsets from local midnight.
 type Config struct {
 	AwayMin, AwayMax     time.Duration // an absence this long is worth asking about
+	LockMin              time.Duration // an absence with a lock in it is asked about from this long, however long; zero treats it like any other
 	Fresh                time.Duration // ask about an absence this soon after it; show an optional prompt this long
 	DayStart, DayEnd     time.Duration
 	Gap                  time.Duration // quiet between optional prompts
@@ -87,6 +89,7 @@ type Input struct {
 	Now      time.Time
 	Current  *Current // nil while away
 	Away     []attrib.Span
+	Locked   []attrib.Span
 	Segments []attrib.Segment
 	Answered map[string]Answered  // today's answers
 	Before   map[string]bool      // ids answered on earlier days
@@ -152,16 +155,40 @@ func (c Config) away(in Input) (Prompt, bool) {
 	if in.Now.Sub(a.End) > c.Fresh || a.Start.Before(mid.Add(c.DayStart)) || !a.Start.Before(mid.Add(c.DayEnd)) {
 		return Prompt{}, false
 	}
+	shortest, longest := c.AwayMin, c.AwayMax
+	if c.LockMin > 0 && overlaps(a, in.Locked) {
+		shortest, longest = c.LockMin, a.End.Sub(a.Start)
+	}
 	gap, ok := longestUncredited(a, in.Segments)
-	if !ok || gap.End.Sub(gap.Start) < c.AwayMin || a.End.Sub(a.Start) > c.AwayMax {
+	if !ok || gap.End.Sub(gap.Start) < shortest || a.End.Sub(a.Start) > longest {
 		return Prompt{}, false
 	}
 	id := AwayID(gap.Start, gap.End)
-	if in.done(id) {
+	if in.done(id) || in.answeredWithin(a) {
 		return Prompt{}, false
 	}
 	return Prompt{ID: id, Kind: "away", From: gap.Start, To: gap.End, Sec: secs(gap.End.Sub(gap.Start)),
 		Resume: resume(gap.Start, in.Segments, in.Current), Choices: choices["away"]}, true
+}
+
+// answeredWithin reports an answer to part of absence a, so logging some of it doesn't ask about the rest.
+func (in Input) answeredWithin(a attrib.Span) bool {
+	for id := range in.Answered {
+		kind, span, _ := strings.Cut(id, ":")
+		if from, to, err := awaySpan(span); kind == "away" && err == nil && !from.Before(a.Start) && !to.After(a.End) {
+			return true
+		}
+	}
+	return false
+}
+
+func overlaps(a attrib.Span, spans []attrib.Span) bool {
+	for _, s := range spans {
+		if s.Start.Before(a.End) && a.Start.Before(s.End) {
+			return true
+		}
+	}
+	return false
 }
 
 // longestUncredited is the longest part of a that no segment covers.

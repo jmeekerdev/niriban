@@ -16,6 +16,7 @@ import (
 	"github.com/jmeekerdev/niriban/internal/event"
 	"github.com/jmeekerdev/niriban/internal/jira"
 	"github.com/jmeekerdev/niriban/internal/live"
+	"github.com/jmeekerdev/niriban/internal/remind"
 	"github.com/jmeekerdev/niriban/internal/store"
 )
 
@@ -43,12 +44,13 @@ type Server struct {
 	Addr          string // host:port the UI is served on
 	Now           func() time.Time
 	Log           *slog.Logger
-	RulesFile     string        // the editable rules, see config.RulesFileFor
-	FixedRules    []config.Rule // config.toml's, shown but not editable
-	UserRules     []config.Rule // what RulesFile holds; guarded by mu once serving
-	OnRules       func()        // called after the rules change, e.g. to republish the state
-	TemplatesDir  string        // workspace templates, see config.Template
-	JiraConfig    config.Jira   // fills templates' placeholders; its launch is the default template
+	RulesFile     string         // the editable rules, see config.RulesFileFor
+	FixedRules    []config.Rule  // config.toml's, shown but not editable
+	UserRules     []config.Rule  // what RulesFile holds; guarded by mu once serving
+	OnRules       func()         // called after the rules or reminders change, e.g. to republish the state
+	Reminders     *remind.Engine // the daily goal and reminders
+	TemplatesDir  string         // workspace templates, see config.Template
+	JiraConfig    config.Jira    // fills templates' placeholders; its launch is the default template
 
 	mu      sync.Mutex
 	issues  []jira.Issue
@@ -76,7 +78,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/day", s.getDay)
 	mux.HandleFunc("GET /api/week", s.getWeek)
 	mux.HandleFunc("POST /api/entries", s.addEntry)
+	mux.HandleFunc("POST /api/timer/start", s.startTimer)
 	mux.HandleFunc("POST /api/timer/stop", s.stopTimer)
+	mux.HandleFunc("GET /api/reminders", s.getReminders)
+	mux.HandleFunc("PUT /api/reminders", s.saveReminders)
 	mux.HandleFunc("POST /api/prompts", s.answerPrompt)
 	mux.HandleFunc("GET /api/state", s.streamState)
 	mux.HandleFunc("GET /api/rules", s.getRules)

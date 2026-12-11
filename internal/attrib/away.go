@@ -11,6 +11,16 @@ type Span struct{ Start, End time.Time }
 
 // Away returns when the user was idle, locked or asleep within [from, to), merged and oldest first.
 func Away(evs []event.Event, from, to time.Time) []Span {
+	return awaySpans(evs, from, to, [3]bool{true, true, true})
+}
+
+// Locked returns when the screen was locked within [from, to), oldest first.
+func Locked(evs []event.Event, from, to time.Time) []Span {
+	return awaySpans(evs, from, to, [3]bool{false, true, false})
+}
+
+// awaySpans merges the idle, lock and sleep spans that want selects.
+func awaySpans(evs []event.Event, from, to time.Time, want [3]bool) []Span {
 	var (
 		spans []span
 		open  [3]time.Time // idle, lock, sleep
@@ -21,10 +31,13 @@ func Away(evs []event.Event, from, to time.Time) []Span {
 		}
 	}
 	end := func(i int, t time.Time) {
-		if !open[i].IsZero() {
-			spans = append(spans, span{open[i], t})
-			open[i] = time.Time{}
+		if open[i].IsZero() {
+			return
 		}
+		if want[i] {
+			spans = append(spans, span{open[i], t})
+		}
+		open[i] = time.Time{}
 	}
 	for _, e := range evs {
 		switch e.Source + "." + e.Kind {

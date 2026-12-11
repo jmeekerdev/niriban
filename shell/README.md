@@ -22,8 +22,15 @@ live work tracking. It replaces a general-purpose shell such as Noctalia:
     The sidebar closes when the pointer moves to another monitor.
 - **Reminders**: a break nudge after long stretches, a nudge when you've worked
   a while with no task, and timed reminders (e.g. standup at 09:45 on weekdays).
+  The daemon decides when they fire and keeps them, with the daily goal, in
+  `~/.config/niriban/reminders.toml`, shared with the web UI. While the shell runs,
+  the web UI leaves the notifications to it.
 - **Lock screen** (ext-session-lock + PAM) on every monitor. Idle lock, and lock
-  before suspend.
+  before suspend. The lock sets logind's `LockedHint`, so niriban stops crediting
+  as soon as you lock. The clock follows the 24-hour setting. The lock screen also
+  shows the item that was paused, today's total against your goal, the next
+  timed reminder and any waiting check-ins. Each can be turned off in
+  Settings → Lock screen.
 - **Power menu**: lock, suspend, log out, reboot, power off, restart shell.
   Destructive actions need a second press.
 - **Launcher** with fuzzy search over apps and shell actions.
@@ -148,13 +155,9 @@ listed in `services/Settings.qml`. The clock takes `timeFormat` and `dateFormat`
 as Qt patterns (e.g. `"hh:mm"`, `"dddd d MMM"`) besides the presets in the panel;
 `weekStart` is 0 for Sunday or 1 for Monday. `todayOrder` and `systemOrder` hold the sidebar's
 card order (empty is the default); **Sidebar card order** in the panel resets both. `jiraProject` overrides `default_project` from
-`config.toml` for tickets made in the shell. Timed reminders look like this:
-
-```json
-"timedReminders": [{ "at": "09:45", "text": "Standup", "days": [1, 2, 3, 4, 5], "action": "today" }]
-```
-
-`days` uses 0 for Sunday; leave it out for every day.
+`config.toml` for tickets made in the shell. The daily goal and reminders in the panel
+are saved by the daemon to `reminders.toml` (see INSTALL.md, Goal and reminders); the old
+`dailyGoalHours` and reminder keys in `shell.json` are read once, to move them there.
 
 ## Dock memory
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { promptText } from "../static/lib/prompts.mjs";
+import { promptText, asksDetails, detailsBody } from "../static/lib/prompts.mjs";
 
 const hm = iso => iso.slice(11, 16);
 
@@ -17,4 +17,18 @@ test("each prompt kind reads as one line", () => {
     [{ kind: "stalled", count: 5, task: { id: 2, title: "Write runbook" } }, "Untouched for 5 days: Write runbook."],
   ];
   for (const [p, want] of cases) assert.equal(promptText(p, hm), want, p.kind);
+});
+
+test("Meeting and Drop-in on an absence ask for a title and length first", () => {
+  assert.equal(asksDetails({ kind: "away" }, { id: "meeting" }), true);
+  assert.equal(asksDetails({ kind: "away" }, { id: "people" }), true);
+  assert.equal(asksDetails({ kind: "away" }, { id: "break" }), false);
+  assert.equal(asksDetails({ kind: "long" }, { id: "yes" }), false);
+});
+
+test("detailsBody sends a title and only a shorter length", () => {
+  assert.deepEqual(detailsBody("away:1-2", "meeting", " Design review ", "60", 90),
+    { id: "away:1-2", choice: "meeting", note: "Design review", min: 60 });
+  assert.deepEqual(detailsBody("away:1-2", "people", "", "90", 90), { id: "away:1-2", choice: "people", note: "", min: 0 });
+  assert.deepEqual(detailsBody("away:1-2", "people", "", "abc", 90), { id: "away:1-2", choice: "people", note: "", min: 0 });
 });

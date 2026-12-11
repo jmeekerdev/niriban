@@ -11,6 +11,7 @@ import (
 	"github.com/jmeekerdev/niriban/internal/attrib"
 	"github.com/jmeekerdev/niriban/internal/event"
 	"github.com/jmeekerdev/niriban/internal/nudge"
+	"github.com/jmeekerdev/niriban/internal/remind"
 	"github.com/jmeekerdev/niriban/internal/report"
 )
 
@@ -24,6 +25,11 @@ type State struct {
 	Current *Current       `json:"current"` // nil while away, idle or locked
 	Today   Today          `json:"today"`
 	Prompts []nudge.Prompt `json:"prompts,omitempty"` // questions for the user, see package nudge
+	// The daily goal and reminder rules, today's timed reminders still to come, and reminders just fired.
+	Reminders *remind.Settings `json:"reminders,omitempty"`
+	Upcoming  []remind.Timed   `json:"upcoming,omitempty"`
+	Alerts    []remind.Alert   `json:"alerts,omitempty"`
+	Shell     bool             `json:"shell,omitempty"` // niriban-shell is attached and shows prompts and reminders itself
 }
 
 // Current is the context being credited right now.
@@ -63,6 +69,7 @@ type Tracker struct {
 	src       Sources
 	shownMu   sync.Mutex
 	shown     map[string]time.Time // optional prompts by when they first appeared, see nudge.Input.Shown
+	remind    *remind.Engine
 
 	mu  sync.Mutex
 	evs []event.Event
@@ -83,6 +90,9 @@ type Sources struct {
 func (t *Tracker) Nudge(c nudge.Config, src Sources) {
 	t.nudges, t.src, t.shown = &c, src, map[string]time.Time{}
 }
+
+// Remind turns on the daily goal and reminders.
+func (t *Tracker) Remind(e *remind.Engine) { t.remind = e }
 
 // Add records events in time order, at the store's millisecond precision.
 func (t *Tracker) Add(evs ...event.Event) {
@@ -126,7 +136,7 @@ func (t *Tracker) State(now time.Time) State {
 	segs := attrib.Build(t.evs, from, now, t.opt)
 	var in nudge.Input
 	if t.nudges != nil {
-		in = nudge.Input{Now: now, Away: attrib.Away(t.evs, from, now), Segments: segs, Answered: nudge.Answers(t.evs)}
+		in = nudge.Input{Now: now, Away: attrib.Away(t.evs, from, now), Locked: attrib.Locked(t.evs, from, now), Segments: segs, Answered: nudge.Answers(t.evs)}
 	}
 	t.mu.Unlock()
 
@@ -139,6 +149,9 @@ func (t *Tracker) State(now time.Time) State {
 			in.Current = &nudge.Current{Label: c.Label, Task: c.Task, Meeting: c.Meeting, Manual: c.Manual}
 		}
 		s.Prompts = t.prompts(in, s.Day)
+	}
+	if t.remind != nil {
+		t.reminders(&s, now)
 	}
 	return s
 }
@@ -162,6 +175,15 @@ func (t *Tracker) prompts(in nudge.Input, day string) []nudge.Prompt {
 		}
 	}
 	return ps
+}
+
+func (t *Tracker) reminders(s *State, now time.Time) {
+	var a *remind.Activity
+	if c := s.Current; c != nil {
+		a = &remind.Activity{Label: c.Label, Tasked: c.Task != "" || c.Meeting}
+	}
+	set := t.remind.Settings()
+	s.Reminders, s.Upcoming, s.Alerts = &set, remind.Upcoming(now, set.Timed), t.remind.Step(now, a)
 }
 
 func bind[T any](f func(string) T, day string) func() T {

@@ -87,3 +87,20 @@ func TestDoctorWarnsAboutUnreadableTemplates(t *testing.T) {
 		t.Fatalf("bad template: %+v", got)
 	}
 }
+
+func TestDoctorWarnsAboutABadRemindersFile(t *testing.T) {
+	var got []Result
+	add := func(l Level, name, format string, args ...any) {
+		got = append(got, Result{l, name, fmt.Sprintf(format, args...)})
+	}
+	paths := config.Paths{ConfigDir: t.TempDir()}
+	checkReminders(Env{Paths: paths}, add)
+	if len(got) != 0 {
+		t.Fatalf("no file: %+v", got)
+	}
+	os.WriteFile(paths.RemindersFile(), []byte("daily_goal_hours = 0\n"), 0o600)
+	checkReminders(Env{Paths: paths}, add)
+	if len(got) != 1 || got[0].Level != Warn || !strings.Contains(got[0].Detail, "daily_goal_hours") {
+		t.Fatalf("bad file: %+v", got)
+	}
+}
