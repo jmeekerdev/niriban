@@ -70,6 +70,7 @@ type Tracker struct {
 	windows    map[uint64]Window
 	workspaces map[uint64]Workspace
 	focused    *uint64
+	held       *uint64 // last focused window while a layer-shell surface (sidebar, launcher) has the keyboard
 	ready      bool
 }
 
@@ -110,6 +111,9 @@ func (t *Tracker) Apply(line []byte) ([]Change, error) {
 		if t.focused != nil && *t.focused == id {
 			t.focused = nil
 		}
+		if t.held != nil && *t.held == id {
+			t.held = nil
+		}
 		if known {
 			return []Change{{Closed, w}}, nil
 		}
@@ -127,6 +131,9 @@ func (t *Tracker) Apply(line []byte) ([]Change, error) {
 func (t *Tracker) replaceWindows(ws []Window) []Change {
 	var changes []Change
 	next := make(map[uint64]Window, len(ws))
+	if t.focused != nil {
+		t.held = t.focused
+	}
 	t.focused = nil
 	for _, w := range ws {
 		next[w.ID] = w
@@ -135,7 +142,7 @@ func (t *Tracker) replaceWindows(ws []Window) []Change {
 		}
 		if w.IsFocused {
 			id := w.ID
-			t.focused = &id
+			t.focused, t.held = &id, nil
 		}
 	}
 	for id, w := range t.windows {
@@ -149,9 +156,13 @@ func (t *Tracker) replaceWindows(ws []Window) []Change {
 
 func (t *Tracker) setFocus(id *uint64) {
 	if id == nil {
+		if t.focused != nil {
+			t.held = t.focused
+		}
 		t.focused = nil
 		return
 	}
+	t.held = nil
 	v := *id
 	t.focused = &v
 }
@@ -194,10 +205,10 @@ type Focus struct {
 	Empty         bool // no window has focus; only the workspace fields are set
 }
 
-// Focused returns the focused window, else the focused workspace marked Empty, else nil.
+// Focused returns the focused window, else one held on the focused workspace, else that workspace marked Empty, else nil.
 func (t *Tracker) Focused() *Focus {
-	if t.focused != nil {
-		if w, ok := t.windows[*t.focused]; ok {
+	if id := t.focusedWindow(); id != nil {
+		if w, ok := t.windows[*id]; ok {
 			f := &Focus{WindowID: w.ID, AppID: deref(w.AppID), Title: deref(w.Title), Floating: w.IsFloating}
 			if w.PID != nil {
 				f.PID = *w.PID
@@ -215,6 +226,17 @@ func (t *Tracker) Focused() *Focus {
 			f.setWorkspace(ws)
 			return f
 		}
+	}
+	return nil
+}
+
+// focusedWindow is the window with focus, or the held one while its workspace is still the focused one.
+func (t *Tracker) focusedWindow() *uint64 {
+	if t.focused != nil || t.held == nil {
+		return t.focused
+	}
+	if w, ok := t.windows[*t.held]; ok && w.WorkspaceID != nil && t.workspaces[*w.WorkspaceID].IsFocused {
+		return t.held
 	}
 	return nil
 }

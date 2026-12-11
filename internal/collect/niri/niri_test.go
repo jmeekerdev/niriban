@@ -142,3 +142,27 @@ func TestTrackerKnowsTheFocusedEmptyWorkspace(t *testing.T) {
 		t.Fatalf("back on a window: %+v", f)
 	}
 }
+
+func TestTrackerKeepsFocusWhileAPanelHasTheKeyboard(t *testing.T) {
+	tr := NewTracker()
+	apply(t, tr,
+		`{"WorkspacesChanged":{"workspaces":[{"id":1,"idx":1,"name":null,"is_focused":true},{"id":2,"idx":2,"name":null}]}}`,
+		`{"WindowsChanged":{"windows":[{"id":5,"title":"a","app_id":"foot","workspace_id":1,"is_focused":true}]}}`,
+		`{"WindowFocusChanged":{"id":null}}`,
+	)
+	if f := tr.Focused(); f == nil || f.Empty || f.WindowID != 5 {
+		t.Fatalf("sidebar open: %+v", f)
+	}
+	apply(t, tr, `{"WindowsChanged":{"windows":[{"id":5,"title":"a","app_id":"foot","workspace_id":1}]}}`)
+	if f := tr.Focused(); f == nil || f.WindowID != 5 {
+		t.Fatalf("window list refreshed: %+v", f)
+	}
+	apply(t, tr, `{"WorkspaceActivated":{"id":2,"focused":true}}`)
+	if f := tr.Focused(); f == nil || !f.Empty || f.WorkspaceID != 2 {
+		t.Fatalf("moved to an empty workspace: %+v", f)
+	}
+	apply(t, tr, `{"WorkspaceActivated":{"id":1,"focused":true}}`, `{"WindowClosed":{"id":5}}`)
+	if f := tr.Focused(); f == nil || !f.Empty {
+		t.Fatalf("held window closed: %+v", f)
+	}
+}
