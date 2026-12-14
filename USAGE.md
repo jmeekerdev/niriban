@@ -19,6 +19,7 @@ Jira and task files, the web UI, reminders, prompts and the live state stream. F
 
 ```sh
 niriban today                 # by context and by task (-date YYYY-MM-DD|yesterday)
+niriban month                 # each day's total for this month, or a given YYYY-MM (-json for every day)
 niriban timeline              # the same as ordered segments; runs shorter than -brief (1m) fold together
 niriban timeline -json        # every segment, unfolded
 niriban events --since 10m    # the raw events behind them (-source wm|idle|shell|browser|claude|…)
@@ -221,6 +222,7 @@ The daemon serves a web UI on the same loopback address as the extension endpoin
 niriban web          # prints the sign-in link
 niriban web -open    # opens it in the default browser
 niriban web -open -view week   # straight to a page: board, day, week, review, rules, templates or reminders
+niriban web -open -view day/2026-12-01   # the day or week view at a date
 ```
 
 The link sets a cookie that lasts a year. For an app window, open the link in Brave and install the

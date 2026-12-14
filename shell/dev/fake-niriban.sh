@@ -5,6 +5,10 @@ if [ "$1" = track ]; then
   printf '%s\n' "$*" >> "$XDG_RUNTIME_DIR/track.log"
   exit 0
 fi
+if [ "$1" = month ]; then
+  printf '%s\n' "$*" >> "$XDG_RUNTIME_DIR/month.log"
+  exec node "$(dirname "$0")/fake-month.mjs" "$3"
+fi
 if [ "$1" = nudge ] || [ "$1" = web ]; then
   printf '%s\n' "$*" >> "$XDG_RUNTIME_DIR/nudge.log"
   exit 0

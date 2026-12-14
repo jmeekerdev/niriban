@@ -5,7 +5,7 @@ import qs.services
 import qs.components
 import "../../lib/calendar.mjs" as Cal
 
-// Date and time; the popup is a month calendar.
+// Date and time; the popup is a month calendar of your activity.
 Rectangle {
     id: root
     property var screen
@@ -52,6 +52,6 @@ Rectangle {
         barScreen: root.screen
         anchorItem: root
         contentWidth: Theme.px(320)
-        Calendar { width: parent.width; today: clock.date }
+        Calendar { width: parent.width; today: clock.date; active: pop.wanted; onOpened: Ui.popup = "" }
     }
 }

@@ -49,7 +49,7 @@ func Weekly(days []string, segs [][]attrib.Segment, minReport time.Duration) Wee
 	}
 	for i, day := range days {
 		s := report.Summarize(segs[i], minReport)
-		w.Days = append(w.Days, WeekDay{day, secs(s.Tracked), secs(s.Meetings), secs(s.People)})
+		w.Days = append(w.Days, weekDay(day, s))
 	}
 	w.Today = Totals(report.Summarize(slices.Concat(segs...), minReport))
 	w.FocusSec = w.TrackedSec - w.MeetingSec - w.PeopleSec
@@ -62,6 +62,19 @@ func LoadWeek(ctx context.Context, st *store.Store, arg string, now time.Time, o
 	if err != nil {
 		return Week{}, err
 	}
+	segs, err := loadDays(ctx, st, days, now, opt)
+	if err != nil {
+		return Week{}, err
+	}
+	return Weekly(days, segs, minReport), nil
+}
+
+func weekDay(day string, s report.Summary) WeekDay {
+	return WeekDay{day, secs(s.Tracked), secs(s.Meetings), secs(s.People)}
+}
+
+// loadDays attributes each date from the store.
+func loadDays(ctx context.Context, st *store.Store, days []string, now time.Time, opt *attrib.Options) ([][]attrib.Segment, error) {
 	segs := make([][]attrib.Segment, len(days))
 	for i, d := range days {
 		from, to, err := DayRange(d, now)
@@ -69,8 +82,8 @@ func LoadWeek(ctx context.Context, st *store.Store, arg string, now time.Time, o
 			segs[i], err = Day(ctx, st, from, to, opt)
 		}
 		if err != nil {
-			return Week{}, fmt.Errorf("week %s: %w", d, err)
+			return nil, fmt.Errorf("%s: %w", d, err)
 		}
 	}
-	return Weekly(days, segs, minReport), nil
+	return segs, nil
 }

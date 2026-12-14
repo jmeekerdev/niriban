@@ -22,6 +22,7 @@ var commands = map[string]command{
 	"doctor":     {"check that every component is installed and reporting", runDoctor},
 	"events":     {"print recorded raw events", runEvents},
 	"today":      {"show where today's time went, by context and task", runToday},
+	"month":      {"show each day's totals for a month", runMonth},
 	"timeline":   {"show today's attributed segments in order", runTimeline},
 	"track":      {"start/stop your own timer, or add or correct past time", runTrack},
 	"nudge":      {"answer a prompt (an absence, the end-of-day review)", runNudge},

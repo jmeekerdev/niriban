@@ -119,6 +119,7 @@ upgrades and troubleshooting.
 | `emit shell\|idle\|claude` | send an event from a hook (silent, always exits 0) |
 | `events` | print raw recorded events (`-since`, `-source`) |
 | `today`, `timeline` | where a day's time went, by context and task, or in order (`-date`) |
+| `month [YYYY-MM]` | each day's total for a month (`-json` for every day) |
 | `track start\|stop\|add` | your own timer, or add or correct past time |
 | `tasks [done KEY]` | open items from Jira and your task files; mark one done |
 | `jira mine\|search\|create\|open\|close` | tickets and ticket workspaces |

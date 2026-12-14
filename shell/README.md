@@ -17,9 +17,12 @@ live work tracking. It replaces a general-purpose shell such as Noctalia:
     ones; each ticket can open a workspace of its own or start a timer. A **Worklog** card
     reviews today's or yesterday's time per ticket and logs it to Jira.
   - **System**: Wi-Fi, Ethernet, do not disturb, stay awake, theme, lock, sliders,
-    media, power profile, notification history and a calendar.
+    media, power profile, notification history and the calendar.
   - Drag a card by the grip on its top edge to reorder it; each tab keeps its order.
     The sidebar closes when the pointer moves to another monitor.
+- **Calendar** (click the clock, or the sidebar's System tab): each day is shaded by its tracked
+  time, up to a solid colour once the daily goal is met, with a dot for meetings. Point at a day for
+  its total; click it for what it went to, and **Open day** for its timeline in the web UI.
 - **Reminders**: a break nudge after long stretches, a nudge when you've worked
   a while with no task, and timed reminders (e.g. standup at 09:45 on weekdays).
   The daemon decides when they fire and keeps them, with the daily goal, in

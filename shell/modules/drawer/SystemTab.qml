@@ -108,7 +108,13 @@ Reorder {
     Component {
         id: cCalendar
         Card {
-            Calendar { Layout.fillWidth: true }
+            SystemClock { id: clock; precision: SystemClock.Hours }
+            Calendar {
+                Layout.fillWidth: true
+                today: clock.date
+                active: Ui.drawerOpen && Ui.drawerTab === "system"
+                onOpened: Ui.drawerOpen = false
+            }
         }
     }
 }

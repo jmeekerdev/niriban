@@ -104,7 +104,7 @@ func WriteToday(w io.Writer, s Summary, day time.Time) {
 		return
 	}
 	fmt.Fprintf(w, "%s   %s–%s   tracked %s   meetings %s\n", day.Format("Mon 02 Jan 2006"),
-		s.First.Format("15:04"), s.Last.Format("15:04"), dur(s.Tracked), dur(s.Meetings))
+		s.First.Format("15:04"), s.Last.Format("15:04"), Dur(s.Tracked), Dur(s.Meetings))
 	for _, sec := range []struct {
 		title string
 		rows  []Total
@@ -114,7 +114,7 @@ func WriteToday(w io.Writer, s Summary, day time.Time) {
 		}
 		fmt.Fprintf(w, "\n%s\n", sec.title)
 		for _, t := range sec.rows {
-			fmt.Fprintf(w, "  %5s  %s\n", dur(t.D), t.Name)
+			fmt.Fprintf(w, "  %5s  %s\n", Dur(t.D), t.Name)
 		}
 	}
 }
@@ -168,10 +168,11 @@ func topNames(ts []Total, n int) string {
 }
 
 func line(w io.Writer, from, to time.Time, d time.Duration, name string) {
-	fmt.Fprintf(w, "%s–%s  %6s  %s\n", from.Format("15:04"), to.Format("15:04"), dur(d), name)
+	fmt.Fprintf(w, "%s–%s  %6s  %s\n", from.Format("15:04"), to.Format("15:04"), Dur(d), name)
 }
 
-func dur(d time.Duration) string {
+// Dur formats a duration in minutes: "42m" or "1h05m".
+func Dur(d time.Duration) string {
 	m := int(d.Round(time.Minute) / time.Minute)
 	switch {
 	case d > 0 && m == 0:
