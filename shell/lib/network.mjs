@@ -7,6 +7,7 @@ export function pickNetworks(networks, max) {
     .slice(0, max);
 }
 
-export function listKey(networks) {
-  return networks.map(n => n.name).join("\n");
+// sameNetworks compares by identity: a destroyed network reads as null, and a recreated one is a new object.
+export function sameNetworks(a, b) {
+  return a.length === b.length && a.every((n, i) => n === b[i]);
 }

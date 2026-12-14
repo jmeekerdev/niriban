@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pickNetworks, listKey } from "../lib/network.mjs";
+import { pickNetworks, sameNetworks } from "../lib/network.mjs";
 
 const n = (name, signalStrength, extra) => Object.assign({ name, signalStrength, connected: false, known: false }, extra);
 
@@ -10,8 +10,15 @@ test("pickNetworks puts connected, then saved, then strongest first, and caps th
   assert.deepEqual(pickNetworks(all, 10).map(x => x.name), ["mine", "saved", "strong", "weak"]);
 });
 
-test("listKey changes only when the order does", () => {
-  const a = [n("x", 50), n("y", 40)];
-  assert.equal(listKey(a), listKey([n("x", 60), n("y", 30)]));
-  assert.notEqual(listKey(a), listKey([n("y", 40), n("x", 50)]));
+test("sameNetworks keeps a list of the same networks in the same order", () => {
+  const x = n("x", 50), y = n("y", 40);
+  assert.ok(sameNetworks([x, y], [x, y]));
+  assert.ok(!sameNetworks([x, y], [y, x]));
+  assert.ok(!sameNetworks([x, y], [x]));
+});
+
+test("sameNetworks replaces a network that was destroyed and recreated under the same name", () => {
+  const x = n("x", 50);
+  assert.ok(!sameNetworks([x], [n("x", 50)]));
+  assert.ok(!sameNetworks([null], [x]), "a destroyed network reads as null");
 });

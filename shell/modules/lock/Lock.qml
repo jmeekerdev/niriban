@@ -66,6 +66,17 @@ Scope {
         onLockedChanged: if (!locked) { root.password = ""; root.error = ""; }
         onSecureChanged: Session.secure = secure
 
+        // A crashed shell can still hold the lock while it dumps core, so the compositor refuses ours: ask again.
+        property Timer retry: Timer {
+            interval: 2000
+            repeat: true
+            running: Session.locked && !lock.secure
+            onTriggered: {
+                lock.locked = false;
+                lock.locked = Qt.binding(() => Session.locked);
+            }
+        }
+
         WlSessionLockSurface {
             id: surface
             color: Theme.bg

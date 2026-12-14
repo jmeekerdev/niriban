@@ -128,7 +128,8 @@ Glass {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: { modelData.run(); root.closed(); }
+                        // The action can close the notification and destroy this card, leaving nothing to close.
+                        onClicked: { const card = root; modelData.run(); if (card) card.closed(); }
                     }
                 }
             }

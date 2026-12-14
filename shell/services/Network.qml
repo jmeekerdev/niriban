@@ -33,13 +33,17 @@ Singleton {
         : wifi && !wifiOn ? "Wi-Fi off" : "Disconnected"
 
     function setWifi(on) { Networking.wifiEnabled = on; }
-    // The popup's list: refreshed every 2s while it is open, and replaced only when the order changes.
+    // The popup's list: refreshed every 2s while it is open, and replaced only when its networks change.
+    // Emptied on close: networks destroyed meanwhile would crash a new bar's Repeater built from it.
     property var shown: []
     readonly property bool listing: Ui.popup === "network"
-    onListingChanged: if (wifi) wifi.scannerEnabled = listing
+    onListingChanged: {
+        if (wifi) wifi.scannerEnabled = listing;
+        if (!listing) shown = [];
+    }
     function refreshShown() {
         const list = wifi ? N.pickNetworks([...wifi.networks.values], 25) : [];
-        if (N.listKey(list) !== N.listKey(shown)) shown = list;
+        if (!N.sameNetworks(list, shown)) shown = list;
     }
     Timer {
         interval: 2000
